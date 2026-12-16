@@ -1302,7 +1302,7 @@ function Reminders() {
     if (settingsQ.data && !form) {
       const s = settingsQ.data.settings || settingsQ.data;
       setForm({
-        enabled: s.enabled ?? s.is_enabled ?? true,
+        enabled: s.enabled ?? s.is_enabled ?? false,
         days_before: Math.abs((s.offsets_days||[]).find((x)=>x<0) ?? -3), days_after: (s.offsets_days||[]).find((x)=>x>0) ?? 7,
         max_reminders: s.max_reminders ?? 3, channel: s.channel || 'email',
       });
@@ -1328,7 +1328,7 @@ function Reminders() {
   return (
     <>
       <PageHead title={t('remindersTitle')} sub={t('remindersSub')}>
-        <button className="btn" disabled={busy} onClick={run}>▶ {t('runReminders')}</button>
+        <button className="btn" disabled={busy || !form?.enabled} onClick={run}>▶ {t('runReminders')}</button>
       </PageHead>
       <div className="dash-grid">
         <div className="card">
