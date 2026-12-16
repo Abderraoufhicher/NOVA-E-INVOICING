@@ -5,7 +5,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^5.4.0"
+    "vite": "^8.4.4"
   },
   "name": "nova-e-invoicing-frontend",
   "private": true,
