@@ -765,7 +765,13 @@ function DocumentEditor({ id }) {
               <button className="btn soft block" disabled={busy || isNew} onClick={() => action('issue')}>✔ {t('issue')}</button>
               <button className="btn soft block" disabled={busy || isNew} onClick={() => action('send')}>✉ {t('send')}</button>
               <button className="btn soft block" disabled={busy || isNew} onClick={() => action('remind')}>⏰ {t('remind')}</button>
-              <button className="btn ghost block" disabled={busy || isNew} onClick={() => setPayOpen(true)}>💳 {t('recordPayment')}</button>
+              {doc.doc_type === 'credit_note' ? (
+                <button className="btn ghost block" disabled={busy || isNew || Number(doc.balance_due) <= 0}
+                  onClick={() => setPayOpen(true)}>↩ {t('refundCreditNote')}</button>
+              ) : ['invoice', 'debit_note'].includes(doc.doc_type) ? (
+                <button className="btn ghost block" disabled={busy || isNew || Number(doc.balance_due) <= 0}
+                  onClick={() => setPayOpen(true)}>💳 {t('recordPayment')}</button>
+              ) : null}
               <button className="btn ghost block" disabled={busy || isNew} onClick={() => dl('pdf')}>⬇ {t('downloadPdf')}</button>
               {['invoice', 'credit_note'].includes(doc.doc_type) && (
                 <button className="btn ghost block" disabled={busy || isNew} onClick={() => dl('ubl')}>⬇ {t('downloadUbl')}</button>
@@ -791,7 +797,7 @@ function DocumentEditor({ id }) {
         </div>
       </div>
 
-      {payOpen && <PaymentModal doc={doc} onClose={() => setPayOpen(false)} onDone={(r) => {
+      {payOpen && <PaymentModal doc={doc} refund={doc.doc_type === 'credit_note'} onClose={() => setPayOpen(false)} onDone={(r) => {
         setPayOpen(false);
         if (r && typeof r === 'object' && r.id && r.doc_type) setDoc((d) => ({ ...d, ...r }));
       }} />}
@@ -812,7 +818,7 @@ function DocumentEditor({ id }) {
   );
 }
 
-function PaymentModal({ doc, onClose, onDone }) {
+function PaymentModal({ doc, refund = false, onClose, onDone }) {
   const { t, notify } = useApp();
   const { busy, error, run } = useSubmit();
   const [form, setForm] = useState({
@@ -821,14 +827,17 @@ function PaymentModal({ doc, onClose, onDone }) {
   });
   const submit = async (e) => {
     e.preventDefault();
-    const r = await run(() => api.post('/api/payments', {
-      document_id: doc.id, amount: Number(form.amount), method: form.method,
-      reference: form.reference, date: form.payment_date, currency: doc.currency,
-    }));
-    if (r !== null) { notify(t('created')); onDone(r); }
+    const payload = {
+      amount: Number(form.amount), method: form.method,
+      reference: form.reference, date: form.payment_date,
+    };
+    const r = await run(() => refund
+      ? api.post(`/api/credit-notes/${doc.id}/refund`, payload)
+      : api.post('/api/payments', { ...payload, document_id: doc.id, currency: doc.currency }));
+    if (r !== null) { notify(t('created')); onDone(r.document || r); }
   };
   return (
-    <Modal title={t('recordPayment')} onClose={onClose}>
+    <Modal title={t(refund ? 'refundCreditNote' : 'recordPayment')} onClose={onClose}>
       {error && <div className="banner err">⚠️<span>{error}</span></div>}
       <form onSubmit={submit}>
         <Field label={`${t('amount')} (${doc.currency || ''})`}><input type="number" min="0" step="any" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
