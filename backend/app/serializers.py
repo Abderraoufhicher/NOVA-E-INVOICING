@@ -100,7 +100,7 @@ def document_out(d, include_lines=True):
 
 def purchase_out(p):
     return {"id": p.id, "company_id": p.company_id, "supplier_id": p.supplier_id,
-            "number": p.number, "date": p.date.isoformat() if p.date else None,
+            "number": p.number, "supplier_name": p.supplier.name if p.supplier else None,\n            "date": p.date.isoformat() if p.date else None,
             "due_date": p.due_date.isoformat() if p.due_date else None,
             "amount": num(p.amount), "tax_amount": num(p.tax_amount),
             "total": num(D(p.amount) + D(p.tax_amount)),
