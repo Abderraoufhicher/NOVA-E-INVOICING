@@ -32,14 +32,17 @@ def _balance(db, company_id, customer_id=None, supplier_id=None):
         q = q.filter(Document.customer_id == customer_id)
     if supplier_id:
         q = q.filter(Document.supplier_id == supplier_id)
-    outstanding = overdue = D(0)
+    outstanding = overdue = credit_balance = D(0)
     for document in q.all():
         balance = D(document.total) - D(document.paid_amount)
         if document.doc_type == "credit_note":
-            balance = -balance
-        outstanding += balance
-        if balance > 0 and document.due_date and document.due_date < date.today():
-            overdue += balance
+            credit_balance += balance
+            outstanding -= balance
+        else:
+            outstanding += balance
+            if balance > 0 and document.due_date and document.due_date < date.today():
+                overdue += balance
+    overdue = max(D(0), overdue - credit_balance)
     return num(outstanding), num(overdue)
 
 
