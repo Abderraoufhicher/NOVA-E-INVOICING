@@ -240,6 +240,22 @@ def test_issued_immutable_and_credit_note_path(client, owner):
 
 
 
+
+def test_customer_balances_are_separated_by_currency(client, owner):
+    h = owner["headers"]
+    customer = make_customer(client, h, name="Multi currency customer")
+    make_invoice(client, h, customer["id"])
+    euro = client.post("/api/documents", headers=h, json={
+        "doc_type": "invoice", "customer_id": customer["id"], "currency": "EUR",
+        "lines": [{"description": "Euro service", "quantity": 1, "unit_price": 50, "tax_rate": 0}]})
+    assert euro.status_code == 201
+    assert client.post(f"/api/documents/{euro.json()['id']}/issue", headers=h).status_code == 200
+    result = client.get(f"/api/customers/{customer['id']}", headers=h).json()
+    assert result["outstanding"] == 110
+    assert result["balances_by_currency"]["USD"]["outstanding"] == 110
+    assert result["balances_by_currency"]["EUR"]["outstanding"] == 50
+
+
 def test_supplier_balances_include_purchase_payments_without_mixing_currencies(client, owner):
     h = owner["headers"]
     supplier = client.post("/api/suppliers", headers=h,
