@@ -1142,7 +1142,7 @@ function Recurring() {
         { key: 'currency', label: 'currency', type: 'select', default: 'USD',
           options: CURRENCIES.map((currency) => ({ value: currency, label: currency })) },
         { key: 'language', label: 'language', type: 'select', default: 'en',
-          options: [{ value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }] },
+          options: [{ value: 'ar', labelKey: 'languageArabic' }, { value: 'en', labelKey: 'languageEnglish' }, { value: 'fr', labelKey: 'languageFrench' }] },
         { key: 'auto_issue', label: 'autoIssue', type: 'checkbox', default: true },
         { key: 'active', label: 'activeField', type: 'checkbox', default: true },
         { key: 'lines', label: 'invoiceLinesJson', type: 'json',
