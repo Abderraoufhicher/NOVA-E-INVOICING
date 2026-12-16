@@ -213,6 +213,7 @@ class ReminderSettings(Base):
     enabled = Column(Boolean, default=True)
     offsets_days = Column(JSON, default=list)
     channel = Column(String(30), default="email")
+    max_reminders = Column(Integer, nullable=False, default=3)
     templates = Column(JSON, default=dict)
 
 
