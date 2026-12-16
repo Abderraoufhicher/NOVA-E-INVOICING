@@ -632,12 +632,12 @@ function DocumentEditor({ id }) {
   const customers = asArray(customersQ.data);
   const taxRates = Array.isArray(taxSettingsQ.data?.rates) ? taxSettingsQ.data.rates : [];
   const taxSettings = taxSettingsQ.data || {};
-  const company = me?.company || companyQ.data?.company || companyQ.data || {};
+  const company = companyQ.data?.company || companyQ.data || me?.company || {};
   const defaultTaxRate = Number(company.default_tax_rate) || 0;
 
   useEffect(() => {
     if (isNew) {
-      if (!me?.company && !companyQ.data) return;
+      if (!companyQ.data) return;
       const today = new Date().toISOString().slice(0, 10);
       const due = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
       setDoc({
