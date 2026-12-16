@@ -107,6 +107,9 @@ def test_company_and_branding(client, owner):
         {"currency": "US"},
         {"default_tax_rate": 101},
         {"unsupported_field": "value"},
+        {"brand_color": ""},
+        {"currency": ""},
+        {"slug": ""},
     ]
     for payload in invalid_profiles:
         assert client.patch("/api/company", headers=owner["headers"],
