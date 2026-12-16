@@ -185,7 +185,7 @@ def document_pdf(company, doc):
     align = TA_RIGHT if rtl else TA_LEFT
     labels = {
         "en": {
-            "invoice": "Invoice", "credit_note": "Credit note", "company": "Company", "supplier": "Supplier",
+            "invoice": "Invoice", "credit_note": "Credit note", "debit_note": "Debit note", "quotation": "Quotation", "proforma": "Pro forma", "delivery_note": "Delivery note", "company": "Company", "supplier": "Supplier",
             "tax_id": "Tax ID", "registration": "Registration no.", "address": "Address",
             "bank_details": "Bank details", "number": "Document number", "issue": "Issue date",
             "due": "Due date", "status": "Status", "currency": "Currency",
@@ -196,7 +196,7 @@ def document_pdf(company, doc):
             "balance": "Balance due", "refunded": "Refunded", "notes": "Notes", "draft": "Draft",
         },
         "ar": {
-            "invoice": "فاتورة", "credit_note": "إشعار دائن", "company": "الشركة", "supplier": "المورد",
+            "invoice": "فاتورة", "credit_note": "إشعار دائن", "debit_note": "إشعار مدين", "quotation": "عرض سعر", "proforma": "فاتورة مبدئية", "delivery_note": "إشعار تسليم", "company": "الشركة", "supplier": "المورد",
             "tax_id": "الرقم الضريبي", "registration": "رقم السجل التجاري", "address": "العنوان",
             "bank_details": "تفاصيل البنك", "number": "رقم المستند", "issue": "تاريخ الإصدار",
             "due": "تاريخ الاستحقاق", "status": "الحالة", "currency": "العملة",
@@ -207,7 +207,7 @@ def document_pdf(company, doc):
             "balance": "الرصيد المستحق", "refunded": "المبلغ المسترد", "notes": "ملاحظات", "draft": "مسودة",
         },
         "fr": {
-            "invoice": "Facture", "credit_note": "Avoir", "company": "Entreprise", "supplier": "Fournisseur",
+            "invoice": "Facture", "credit_note": "Avoir", "debit_note": "Note de débit", "quotation": "Devis", "proforma": "Facture pro forma", "delivery_note": "Bon de livraison", "company": "Entreprise", "supplier": "Fournisseur",
             "tax_id": "Identifiant fiscal", "registration": "N° d’immatriculation", "address": "Adresse",
             "bank_details": "Coordonnées bancaires", "number": "Numéro du document", "issue": "Date d’émission",
             "due": "Date d’échéance", "status": "Statut", "currency": "Devise",
@@ -246,7 +246,7 @@ def document_pdf(company, doc):
     def display_date(value):
         return value.isoformat() if value else "—"
 
-    title_key = "credit_note" if doc.doc_type == "credit_note" else "invoice"
+    title_key = doc.doc_type if doc.doc_type in words else "invoice"
     title = f"{words[title_key]} {doc.number or words['draft']}"
     purchase_document = bool(doc.supplier_id and not doc.customer_id)
     supplier = doc.supplier if purchase_document else None
