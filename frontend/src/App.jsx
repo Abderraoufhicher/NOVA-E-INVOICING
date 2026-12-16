@@ -1870,7 +1870,7 @@ function PublicInvoice({ token }) {
               <div>
                 <div className="muted small">{t('issuedBy')}</div>
                 <div style={{ fontSize: 24, fontWeight: 900 }}>{company.name || doc.company_name || t('brand')}</div>
-                {company.tax_number && <div className="small muted">{t('taxNumber')}: {company.tax_number}</div>}
+                {company.tax_id && <div className="small muted">{t('taxNumber')}: {company.tax_id}</div>}
                 {company.address && <div className="small muted">{company.address}</div>}
               </div>
               <div style={{ textAlign: 'end' }}>
