@@ -118,6 +118,35 @@ def test_crud_customers_suppliers_catalog(client, owner):
     assert client.delete(f"/api/suppliers/{sup['id']}", headers=h).json()["ok"]
 
 
+
+def test_rejects_invalid_invoice_amounts_and_cross_tenant_catalog_items(client):
+    a, b = register(client), register(client)
+    item = client.post("/api/catalog", headers=a["headers"],
+                       json={"name": "Private item", "price": 10}).json()
+    foreign = client.post("/api/documents", headers=b["headers"], json={
+        "doc_type": "invoice",
+        "lines": [{"description": "x", "quantity": 1, "unit_price": 10,
+                   "catalog_item_id": item["id"]}]})
+    assert foreign.status_code == 404
+
+    invalid_payloads = [
+        {"lines": [{"description": "x", "quantity": 0, "unit_price": 10}]},
+        {"lines": [{"description": "x", "quantity": -1, "unit_price": 10}]},
+        {"lines": [{"description": "x", "quantity": "NaN", "unit_price": 10}]},
+        {"lines": [{"description": "x", "quantity": 1, "unit_price": -1}]},
+        {"lines": [{"description": "x", "quantity": 1, "unit_price": "Infinity"}]},
+        {"lines": [{"description": "x", "quantity": 1, "unit_price": 10, "tax_rate": 101}]},
+        {"lines": [{"description": "x", "quantity": 1, "unit_price": 10, "discount_percent": 101}]},
+        {"discount_percent": -1, "lines": [{"description": "x", "quantity": 1, "unit_price": 10}]},
+        {"discount_percent": 100.01, "lines": [{"description": "x", "quantity": 1, "unit_price": 10}]},
+        {"shipping": -1, "lines": [{"description": "x", "quantity": 1, "unit_price": 10}]},
+        {"shipping": "NaN", "lines": [{"description": "x", "quantity": 1, "unit_price": 10}]},
+    ]
+    for payload in invalid_payloads:
+        response = client.post("/api/documents", headers=b["headers"],
+                               json={"doc_type": "invoice", **payload})
+        assert response.status_code == 422, (payload, response.text)
+
 def test_calculations_tax_discount_shipping(client, owner):
     h = owner["headers"]
     doc = make_invoice(client, h, issue=False, discount_percent=10, shipping=20, lines=[
