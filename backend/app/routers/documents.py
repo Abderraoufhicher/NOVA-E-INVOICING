@@ -326,7 +326,9 @@ def ubl(doc_id: int, user: User = Depends(current_user), db: Session = Depends(g
     if doc.doc_type not in ("invoice", "credit_note"):
         raise HTTPException(422, "UBL export currently supports invoices and credit notes only")
     inclusive, reverse = tax_flags(db, doc.company_id)
-    data = document_ubl(db.get(Company, doc.company_id), doc, inclusive, reverse)
+    source_document = (get_tenant(db, Document, doc.source_document_id, user.company_id)
+                       if doc.source_document_id else None)
+    data = document_ubl(db.get(Company, doc.company_id), doc, inclusive, reverse, source_document)
     return Response(content=data, media_type="application/xml",
                     headers={"Content-Disposition": f'attachment; filename="{doc.number or "draft"}.xml"'})
 
