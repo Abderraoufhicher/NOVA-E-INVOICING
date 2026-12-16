@@ -267,6 +267,7 @@ const ENTRIES = {
   paymentsTitle: ['Payments & collections', 'المدفوعات والتحصيل', 'Paiements et recouvrement'],
   paymentsSub: ['Money received from your customers', 'الأموال المستلمة من عملائك', 'L’argent reçu de vos clients'],
   refund: ['Refund', 'استرداد', 'Rembourser'],
+  paymentHistory: ['Payment history', 'سجل المدفوعات', 'Historique des paiements'],
   documentRef: ['Document', 'المستند', 'Document'],
   remindersTitle: ['Payment reminders', 'تذكيرات الدفع', 'Relances de paiement'],
   remindersSub: ['Automatic, polite nudges that get invoices paid', 'تنبيهات تلقائية ومهذبة تساعد على سداد الفواتير', 'Des rappels automatiques et courtois qui font payer les factures'],
