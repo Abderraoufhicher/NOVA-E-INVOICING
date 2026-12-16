@@ -100,6 +100,17 @@ def test_tenant_isolation_idor(client):
 
 
 def test_company_and_branding(client, owner):
+    invalid_profiles = [
+        {"email": "not-an-email"},
+        {"brand_color": "red"},
+        {"website": "javascript:alert(1)"},
+        {"currency": "US"},
+        {"default_tax_rate": 101},
+        {"unsupported_field": "value"},
+    ]
+    for payload in invalid_profiles:
+        assert client.patch("/api/company", headers=owner["headers"],
+                            json=payload).status_code == 422
     r = client.patch("/api/company", headers=owner["headers"], json={
         "brand_color": "#ff0000", "tax_id": "TAX1", "invoice_prefix": "ACME",
         "legal_name": "Acme Legal LLC", "website": "https://acme.example",
