@@ -49,8 +49,8 @@ def set_lines(db, doc, lines):
         description = str(line.get("description") or "").strip()
         if not description:
             raise HTTPException(422, f"Line {index} description is required")
-        if len(description) > 2000:
-            raise HTTPException(422, f"Line {index} description is too long")
+        if len(description) > 500:
+            raise HTTPException(422, f"Line {index} description must be 500 characters or fewer")
         quantity = _validated_decimal(line.get("quantity", 1), f"Line {index} quantity", "1")
         unit_price = _validated_decimal(line.get("unit_price", 0), f"Line {index} unit_price")
         tax_rate = _validated_decimal(line.get("tax_rate", 0), f"Line {index} tax_rate")
