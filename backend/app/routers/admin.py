@@ -445,16 +445,19 @@ def report(report: str, request: Request, user: User = Depends(current_user),
             rows.append({"direction": "input", "currency": currency,
                          "taxable": num(values["taxable"]), "output_tax": 0,
                          "input_tax": num(values["tax"]), "net_tax": None})
-        output_tax_total = sum((v["tax"] for v in output_by_currency.values()), D(0))
-        input_tax_total = sum((v["tax"] for v in input_by_currency.values()), D(0))
-        net_tax_total = output_tax_total - input_tax_total
-        rows.append({"direction": "total", "currency": "", "taxable": None,
-                     "output_tax": num(output_tax_total), "input_tax": num(input_tax_total),
-                     "net_tax": num(net_tax_total)})
-        totals = {"output_tax": num(output_tax_total),
-                  "input_tax": {currency: num(value["tax"])
-                                for currency, value in input_by_currency.items()},
-                  "net_tax": num(net_tax_total)}
+        currencies = sorted(set(output_by_currency) | set(input_by_currency))
+        totals = {}
+        for currency in currencies:
+            output_value = output_by_currency.get(currency, {"taxable": D(0), "tax": D(0)})
+            input_value = input_by_currency.get(currency, {"taxable": D(0), "tax": D(0)})
+            output_amount = output_value["tax"]
+            input_amount = input_value["tax"]
+            net_amount = output_amount - input_amount
+            rows.append({"direction": "total", "currency": currency, "taxable": None,
+                         "output_tax": num(output_amount), "input_tax": num(input_amount),
+                         "net_tax": num(net_amount)})
+            totals[currency] = {"output_tax": num(output_amount),
+                                "input_tax": num(input_amount), "net_tax": num(net_amount)}
     else:
         raise HTTPException(404, "Unknown report")
     if fmt == "csv":
