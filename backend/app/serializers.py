@@ -5,8 +5,12 @@ from .services import D, effective_status, num
 
 
 def company_out(c):
-    return {"id": c.id, "name": c.name, "slug": c.slug, "logo_url": c.logo_url or "",
-            "brand_color": c.brand_color, "country": c.country, "currency": c.currency,
+    return {"id": c.id, "name": c.name, "legal_name": c.legal_name or "",
+            "slug": c.slug, "logo_url": c.logo_url or "", "brand_color": c.brand_color,
+            "website": c.website or "", "city": c.city or "",
+            "registration_number": c.registration_number or "",
+            "bank_details": c.bank_details or "", "footer_text": c.footer_text or "",
+            "country": c.country, "currency": c.currency,
             "language": c.language, "tax_id": c.tax_id, "address": c.address,
             "email": c.email, "phone": c.phone, "invoice_prefix": c.invoice_prefix,
             "default_tax_rate": num(c.default_tax_rate), "timezone": c.timezone,
