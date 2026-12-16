@@ -417,27 +417,32 @@ def report(report: str, request: Request, user: User = Depends(current_user),
             per_cur[cur] += amount
         totals = {c: {"collected": num(v)} for c, v in per_cur.items()}
     elif report == "tax":
-        docs = db.query(Document).filter(Document.company_id == cid,
-                                         Document.status.in_(ISSUED)).all()
+        docs = db.query(Document).filter(
+            Document.company_id == cid, Document.status.in_(ISSUED)).all()
         per = defaultdict(lambda: {"taxable": D(0), "output_tax": D(0)})
+        input_tax = defaultdict(lambda: D(0))
         for d in docs:
             if d.doc_type not in ("invoice", "debit_note", "credit_note") or not in_range(d.issue_date):
                 continue
             sign = -1 if d.doc_type == "credit_note" else 1
+            supplier_document = bool(d.supplier_id and not d.customer_id)
             for ln in d.lines:
+                taxable = (D(ln.quantity) * D(ln.unit_price)
+                           * (1 - D(ln.discount_percent) / 100))
+                tax_amount = taxable * D(ln.tax_rate) / 100
+                if supplier_document:
+                    input_tax[d.currency] += sign * tax_amount
+                    continue
                 key = (d.currency, str(ln.tax_rate))
-                per[key]["taxable"] += sign * (D(ln.quantity) * D(ln.unit_price)
-                                                * (1 - D(ln.discount_percent) / 100))
-                per[key]["output_tax"] += sign * D(ln.quantity) * D(ln.unit_price) \
-                    * (1 - D(ln.discount_percent) / 100) * D(ln.tax_rate) / 100
-        input_tax = defaultdict(lambda: D(0))
-        for p in db.query(Purchase).filter_by(company_id=cid).all():
-            if in_range(p.date):
-                input_tax[p.currency] += D(p.tax_amount)
+                per[key]["taxable"] += sign * taxable
+                per[key]["output_tax"] += sign * tax_amount
+        for purchase in db.query(Purchase).filter_by(company_id=cid).all():
+            if in_range(purchase.date):
+                input_tax[purchase.currency] += D(purchase.tax_amount)
         rows = [{"currency": k[0], "tax_rate": float(k[1]), "taxable": num(v["taxable"]),
                  "output_tax": num(v["output_tax"])} for k, v in sorted(per.items())]
         totals = {"output_tax": num(sum(v["output_tax"] for v in per.values())),
-                  "input_tax": {c: num(v) for c, v in input_tax.items()},
+                  "input_tax": {currency: num(value) for currency, value in input_tax.items()},
                   "net_tax": num(sum(v["output_tax"] for v in per.values())
                                  - sum(input_tax.values()))}
     else:
