@@ -417,45 +417,43 @@ def report(report: str, request: Request, user: User = Depends(current_user),
             per_cur[cur] += amount
         totals = {c: {"collected": num(v)} for c, v in per_cur.items()}
     elif report == "tax":
-        docs = db.query(Document).filter(
+        documents = db.query(Document).filter(
             Document.company_id == cid, Document.status.in_(ISSUED)).all()
-        per = defaultdict(lambda: {"taxable": D(0), "output_tax": D(0)})
-        input_tax = defaultdict(lambda: D(0))
-        for d in docs:
-            if d.doc_type not in ("invoice", "debit_note", "credit_note") or not in_range(d.issue_date):
+        output_by_currency = defaultdict(lambda: {"taxable": D(0), "tax": D(0)})
+        input_by_currency = defaultdict(lambda: {"taxable": D(0), "tax": D(0)})
+        for document in documents:
+            if document.doc_type not in ("invoice", "debit_note", "credit_note") or not in_range(document.issue_date):
                 continue
-            sign = -1 if d.doc_type == "credit_note" else 1
-            supplier_document = bool(d.supplier_id and not d.customer_id)
-            for ln in d.lines:
-                taxable = (D(ln.quantity) * D(ln.unit_price)
-                           * (1 - D(ln.discount_percent) / 100))
-                tax_amount = taxable * D(ln.tax_rate) / 100
-                if supplier_document:
-                    input_tax[d.currency] += sign * tax_amount
-                    continue
-                key = (d.currency, str(ln.tax_rate))
-                per[key]["taxable"] += sign * taxable
-                per[key]["output_tax"] += sign * tax_amount
+            sign = -1 if document.doc_type == "credit_note" else 1
+            taxable = D(document.total) - D(document.tax_total) - D(document.shipping)
+            if document.supplier_id and not document.customer_id:
+                input_by_currency[document.currency]["taxable"] += sign * taxable
+                input_by_currency[document.currency]["tax"] += sign * D(document.tax_total)
+            else:
+                output_by_currency[document.currency]["taxable"] += sign * taxable
+                output_by_currency[document.currency]["tax"] += sign * D(document.tax_total)
         for purchase in db.query(Purchase).filter_by(company_id=cid).all():
             if in_range(purchase.date):
-                input_tax[purchase.currency] += D(purchase.tax_amount)
-        rows = [{
-            "direction": "output", "currency": key[0], "tax_rate": float(key[1]),
-            "taxable": num(value["taxable"]), "output_tax": num(value["output_tax"]),
-            "input_tax": 0, "net_tax": None,
-        } for key, value in sorted(per.items())]
-        rows.extend({
-            "direction": "input", "currency": currency, "tax_rate": None,
-            "taxable": None, "output_tax": 0, "input_tax": num(value), "net_tax": None,
-        } for currency, value in sorted(input_tax.items()))
-        output_tax_total = sum(v["output_tax"] for v in per.values())
-        input_tax_total = sum(input_tax.values())
+                input_by_currency[purchase.currency]["taxable"] += D(purchase.amount)
+                input_by_currency[purchase.currency]["tax"] += D(purchase.tax_amount)
+        rows = []
+        for currency, values in sorted(output_by_currency.items()):
+            rows.append({"direction": "output", "currency": currency,
+                         "taxable": num(values["taxable"]), "output_tax": num(values["tax"]),
+                         "input_tax": 0, "net_tax": None})
+        for currency, values in sorted(input_by_currency.items()):
+            rows.append({"direction": "input", "currency": currency,
+                         "taxable": num(values["taxable"]), "output_tax": 0,
+                         "input_tax": num(values["tax"]), "net_tax": None})
+        output_tax_total = sum((v["tax"] for v in output_by_currency.values()), D(0))
+        input_tax_total = sum((v["tax"] for v in input_by_currency.values()), D(0))
         net_tax_total = output_tax_total - input_tax_total
-        rows.append({"direction": "total", "currency": "", "tax_rate": None,
-                     "taxable": None, "output_tax": num(output_tax_total),
-                     "input_tax": num(input_tax_total), "net_tax": num(net_tax_total)})
+        rows.append({"direction": "total", "currency": "", "taxable": None,
+                     "output_tax": num(output_tax_total), "input_tax": num(input_tax_total),
+                     "net_tax": num(net_tax_total)})
         totals = {"output_tax": num(output_tax_total),
-                  "input_tax": {currency: num(value) for currency, value in input_tax.items()},
+                  "input_tax": {currency: num(value["tax"])
+                                for currency, value in input_by_currency.items()},
                   "net_tax": num(net_tax_total)}
     else:
         raise HTTPException(404, "Unknown report")
