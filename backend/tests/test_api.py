@@ -405,7 +405,11 @@ def test_pdf_and_ubl_and_public_portal(client, owner):
     credit_note = client.post(f"/api/documents/{doc['id']}/convert", headers=h,
                               json={"target_type": "credit_note"}).json()
     credit_xml = client.get(f"/api/documents/{credit_note['id']}/ubl", headers=h)
-    assert ET.fromstring(credit_xml.content).tag.endswith("CreditNote")
+    credit_root = ET.fromstring(credit_xml.content)
+    assert credit_root.tag.endswith("CreditNote")
+    source_reference = credit_root.find(
+        "cac:BillingReference/cac:InvoiceDocumentReference/cbc:ID", ns)
+    assert source_reference is not None and source_reference.text == doc["number"]
     pub = client.get(f"/api/public/invoices/{doc['public_token']}")
     assert pub.status_code == 200 and pub.json()["document"]["number"] == doc["number"]
     assert "public_token" not in pub.json()["document"]
