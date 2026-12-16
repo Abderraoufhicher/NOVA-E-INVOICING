@@ -85,6 +85,7 @@ jobs:
           trap 'docker compose down -v' EXIT
           docker compose run --rm backend alembic upgrade head
           docker compose up -d
+          docker compose ps --status running scheduler | grep -q scheduler
           healthy=0
           for attempt in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:8000/health >/tmp/nova-health.json; then
