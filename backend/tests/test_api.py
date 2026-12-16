@@ -104,6 +104,7 @@ def test_company_and_branding(client, owner):
         {"email": "not-an-email"},
         {"brand_color": "red"},
         {"website": "javascript:alert(1)"},
+        {"logo_url": "javascript:alert(1)"},
         {"currency": "US"},
         {"default_tax_rate": 101},
         {"unsupported_field": "value"},
