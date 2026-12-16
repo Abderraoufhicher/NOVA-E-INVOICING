@@ -357,7 +357,7 @@ def document_pdf(company, doc):
 
 
 # ---------------- UBL 2.1 XML ----------------
-def document_ubl(company, doc, tax_inclusive=False, reverse_charge=False):
+def document_ubl(company, doc, tax_inclusive=False, reverse_charge=False, source_document=None):
     """Build a standards-shaped UBL 2.1 Invoice or CreditNote document.
 
     Country-specific mandatory fields and authority profiles are deliberately
@@ -397,6 +397,12 @@ def document_ubl(company, doc, tax_inclusive=False, reverse_charge=False):
     else:
         el(root, "cbc:InvoiceTypeCode", "380")
     el(root, "cbc:DocumentCurrencyCode", doc.currency)
+    if source_document:
+        billing_reference = el(root, "cac:BillingReference")
+        invoice_reference = el(billing_reference, "cac:InvoiceDocumentReference")
+        el(invoice_reference, "cbc:ID", source_document.number or f"DRAFT-{source_document.id}")
+        if source_document.issue_date:
+            el(invoice_reference, "cbc:IssueDate", source_document.issue_date.isoformat())
 
     def add_party(parent_tag, name, tax_id, address):
         party = el(el(root, parent_tag), "cac:Party")
