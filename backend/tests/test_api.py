@@ -175,6 +175,10 @@ def test_payments_partial_overpay_refund(client, owner):
     doc = make_invoice(client, h, cust["id"])  # total 110
     assert client.post("/api/payments", headers=h,
                        json={"document_id": doc["id"], "amount": 200}).status_code == 422
+    assert client.post("/api/payments", headers=h,
+                       json={"document_id": doc["id"], "amount": "not-a-number"}).status_code == 422
+    assert client.post("/api/payments", headers=h,
+                       json={"document_id": doc["id"], "amount": "NaN"}).status_code == 422
     p = client.post("/api/payments", headers=h,
                     json={"document_id": doc["id"], "amount": 40, "method": "cash"})
     assert p.status_code == 201
