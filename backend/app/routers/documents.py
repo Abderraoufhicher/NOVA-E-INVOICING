@@ -118,14 +118,6 @@ def build_document(db, user, body, source=None):
     company = db.get(Company, user.company_id)
     if doc_type == "invoice":
         check_limit(db, company, "invoices_month")
-    validate_parties(db, user.company_id, body)
-    currency = str(body.get("currency") or company.currency or "USD").upper()
-    if len(currency) != 3 or not currency.isalpha():
-        raise HTTPException(422, "currency must be a three-letter ISO currency code")
-    language = str(body.get("language") or company.language or "en").lower()
-    if language not in {"en", "ar", "fr"}:
-        raise HTTPException(422, "language must be en, ar, or fr")
-    body["currency"], body["language"] = currency, language
     source_document_id = source.id if source else body.get("source_document_id")
     source_document = None
     if source_document_id:
@@ -141,6 +133,30 @@ def build_document(db, user, body, source=None):
             raise HTTPException(422, f"{doc_type} must reference an invoice")
         if source_document.status in ("draft", "cancelled"):
             raise HTTPException(409, "A draft or cancelled invoice cannot be adjusted")
+        if body.get("customer_id") not in (None, ""):
+            try:
+                requested_customer_id = int(body["customer_id"])
+            except (TypeError, ValueError):
+                raise HTTPException(422, "customer_id must be a positive integer")
+            if requested_customer_id != source_document.customer_id:
+                raise HTTPException(422, "Credit and debit notes must use the source invoice customer")
+        else:
+            body["customer_id"] = source_document.customer_id
+        if body.get("currency") not in (None, ""):
+            if str(body["currency"]).upper() != source_document.currency:
+                raise HTTPException(422, "Credit and debit notes must use the source invoice currency")
+        else:
+            body["currency"] = source_document.currency
+        if body.get("language") in (None, ""):
+            body["language"] = source_document.language
+    validate_parties(db, user.company_id, body)
+    currency = str(body.get("currency") or company.currency or "USD").upper()
+    if len(currency) != 3 or not currency.isalpha():
+        raise HTTPException(422, "currency must be a three-letter ISO currency code")
+    language = str(body.get("language") or company.language or "en").lower()
+    if language not in {"en", "ar", "fr"}:
+        raise HTTPException(422, "language must be en, ar, or fr")
+    body["currency"], body["language"] = currency, language
     doc = Document(company_id=user.company_id, doc_type=doc_type, status="draft",
                    currency=currency,
                    language=language,
