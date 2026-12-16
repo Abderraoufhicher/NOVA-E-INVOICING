@@ -18,6 +18,16 @@ app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS,
 
 
 @app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
+
+@app.middleware("http")
 async def tenant_hostname(request: Request, call_next):
     """Resolve {slug}.<BASE_DOMAIN> to a tenant. Unknown workspace -> 404.
     Plain hosts (localhost, testserver, IPs) carry no tenant constraint."""
