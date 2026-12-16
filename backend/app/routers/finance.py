@@ -352,6 +352,8 @@ def render_template(template, company, doc):
 def create_reminder(db, company, doc, offset, settings):
     existing = db.query(ReminderLog).filter_by(company_id=company.id, document_id=doc.id,
                                                offset_days=offset, channel=settings.channel).first()
+    if int(settings.max_reminders or 0) <= 0:
+        return existing, False
     lang = doc.language if doc.language in (settings.templates or {}) else "en"
     template = (settings.templates or {}).get(lang) or DEFAULT_TEMPLATES["en"]
     try:
