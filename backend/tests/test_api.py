@@ -313,6 +313,39 @@ def test_reminders_dedupe(client, owner):
     assert r["created"] is False
 
 
+
+def test_recurring_schedule_rejects_invalid_data_and_foreign_customers(client, owner):
+    foreign = register(client)
+    foreign_customer = make_customer(client, foreign["headers"])
+    base = {"interval": "monthly", "lines": [
+        {"description": "Subscription", "quantity": 1, "unit_price": 20}]}
+    invalid = [
+        {**base, "interval": "daily"},
+        {**base, "doc_type": "not-a-document"},
+        {**base, "due_days": -1},
+        {**base, "due_days": 3651},
+        {**base, "auto_issue": "false"},
+        {**base, "lines": []},
+        {**base, "lines": [{"description": "x", "quantity": 0, "unit_price": 20}]},
+        {**base, "discount_percent": 101},
+        {**base, "shipping": -1},
+        {**base, "customer_id": foreign_customer["id"]},
+    ]
+    for payload in invalid:
+        response = client.post("/api/recurring", headers=owner["headers"], json=payload)
+        assert response.status_code in (404, 422), (payload, response.text)
+
+    created = client.post("/api/recurring", headers=owner["headers"], json=base)
+    assert created.status_code == 201, created.text
+    invalid_patch = client.patch(
+        f"/api/recurring/{created.json()['id']}", headers=owner["headers"],
+        json={"lines": [{"description": "Bad", "quantity": -2, "unit_price": 10}]})
+    assert invalid_patch.status_code == 422
+    unchanged = client.get(
+        f"/api/recurring/{created.json()['id']}", headers=owner["headers"]).json()
+    assert unchanged["lines"][0]["quantity"] == 1
+
+
 def test_recurring_run_idempotent(client, owner, db):
     h = owner["headers"]
     cust = make_customer(client, h)
