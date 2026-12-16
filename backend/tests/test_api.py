@@ -848,6 +848,12 @@ def test_reports_and_csv(client, owner):
     csv_r = client.get("/api/reports/sales", headers=h, params={"format": "csv"})
     assert "text/csv" in csv_r.headers["content-type"] and doc["number"] in csv_r.text
     assert client.get("/api/reports/nope", headers=h).status_code == 404
+    assert client.get("/api/reports/sales", headers=h,
+                      params={"from": "2026-12-20", "to": "2026-12-01"}).status_code == 422
+    assert client.get("/api/reports/sales", headers=h,
+                      params={"format": "xml"}).status_code == 422
+    assert client.get("/api/reports/sales", headers=h,
+                      params={"from": "not-a-date"}).status_code == 422
 
 
 def test_tax_compliance_status(client, owner):
