@@ -316,6 +316,10 @@ def test_payments_partial_overpay_refund(client, owner):
                        json={"document_id": doc["id"], "amount": "not-a-number"}).status_code == 422
     assert client.post("/api/payments", headers=h,
                        json={"document_id": doc["id"], "amount": "NaN"}).status_code == 422
+    assert client.post("/api/payments", headers=h,
+                       json={"document_id": doc["id"], "amount": 1, "method": "crypto"}).status_code == 422
+    assert client.post("/api/payments", headers=h,
+                       json={"document_id": doc["id"], "amount": 1, "reference": "R" * 256}).status_code == 422
     p = client.post("/api/payments", headers=h,
                     json={"document_id": doc["id"], "amount": 40, "method": "cash"})
     assert p.status_code == 201
