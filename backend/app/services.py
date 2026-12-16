@@ -130,17 +130,17 @@ def refresh_payment_status(doc):
         doc.status = "issued"
 
 
-def add_interval(d: date, interval: str) -> date:
+def add_interval(d: date, interval: str, anchor_day=None, anchor_is_month_end=False) -> date:
     if interval == "weekly":
         return d + timedelta(days=7)
     months = {"monthly": 1, "quarterly": 3, "annual": 12}.get(interval, 1)
     month = d.month - 1 + months
     year = d.year + month // 12
     month = month % 12 + 1
-    # clamp day to month length
     import calendar
-    day = min(d.day, calendar.monthrange(year, month)[1])
-    return date(year, month, day)
+    last_day = calendar.monthrange(year, month)[1]
+    target_day = last_day if anchor_is_month_end else min(anchor_day or d.day, last_day)
+    return date(year, month, target_day)
 
 
 # ---------------- Multilingual PDF rendering ----------------
