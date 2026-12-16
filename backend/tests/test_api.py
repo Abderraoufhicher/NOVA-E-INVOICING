@@ -336,6 +336,10 @@ def test_credit_and_debit_notes_adjust_receivables_and_aging_reports(client, own
     assert final_refund.json()["document"]["status"] == "refunded"
     fully_refunded_customer = client.get(f"/api/customers/{customer['id']}", headers=h).json()
     assert fully_refunded_customer["outstanding"] == 80
+    net_summary = client.get("/api/analytics/summary", headers=h).json()
+    assert net_summary["currencies"]["USD"]["collected"] == 10
+    collections = client.get("/api/reports/collections", headers=h).json()
+    assert collections["totals"]["USD"]["collected"] == 10
 
 
 def test_credit_notes_require_source_invoice_and_cannot_overcredit(client, owner):
