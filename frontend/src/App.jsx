@@ -725,7 +725,7 @@ function DocumentEditor({ id }) {
             </Field>
           </div>
           {!isNew && <div className="row" style={{ marginBlockEnd: 14 }}><span className="muted small">{t('status')}</span><StatusBadge status={doc.status} />
-            <span className="muted small">{t('paidAmount')}: <b className="num">{fmtMoney(locale, doc.paid_amount, doc.currency)}</b></span>
+            <span className="muted small">{t(doc.doc_type === 'credit_note' ? 'refundedAmount' : 'paidAmount')}: <b className="num">{fmtMoney(locale, doc.paid_amount, doc.currency)}</b></span>
             <span className="muted small">{t('balance')}: <b className="num">{fmtMoney(locale, doc.balance_due, doc.currency)}</b></span></div>}
 
           <div className="table-wrap"><table>
