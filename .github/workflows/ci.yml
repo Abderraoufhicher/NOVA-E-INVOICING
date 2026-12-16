@@ -99,7 +99,15 @@ jobs:
           test "$healthy" -eq 1
           python -c 'import json; d=json.load(open("/tmp/nova-health.json")); assert d["status"] == "ok" and d["database"] == "ok"'
           curl -fsS http://127.0.0.1:8000/openapi.json >/tmp/nova-openapi.json
-          curl -fsS http://127.0.0.1:3000/ >/tmp/nova-frontend.html
+          frontend_healthy=0
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3000/ >/tmp/nova-frontend.html; then
+              frontend_healthy=1
+              break
+            fi
+            sleep 1
+          done
+          test "$frontend_healthy" -eq 1
           grep -q 'NOVA E-Invoicing' /tmp/nova-frontend.html
           response=$(curl -fsS -X POST http://127.0.0.1:8000/api/auth/register \
             -H 'Content-Type: application/json' \
