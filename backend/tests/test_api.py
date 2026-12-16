@@ -226,6 +226,42 @@ def test_duplicate_and_convert_quotation(client, owner):
     assert dup["id"] != inv["id"] and dup["total"] == 30
 
 
+
+def test_purchase_validation_and_paid_record_protection(client, owner):
+    h = owner["headers"]
+    foreign = register(client)
+    foreign_supplier = client.post("/api/suppliers", headers=foreign["headers"],
+                                   json={"name": "Foreign supplier"}).json()
+    invalid = [
+        {"amount": -1},
+        {"amount": "NaN"},
+        {"amount": "Infinity"},
+        {"amount": "1000000000000"},
+        {"amount": 100, "tax_amount": -1},
+        {"amount": 100, "tax_amount": "Infinity"},
+        {"amount": 100, "tax_amount": 999999999999},
+        {"amount": 100, "supplier_id": foreign_supplier["id"]},
+    ]
+    for payload in invalid:
+        response = client.post("/api/purchases", headers=h, json=payload)
+        assert response.status_code in (404, 422), (payload, response.text)
+
+    created = client.post("/api/purchases", headers=h, json={
+        "number": "PUR-001", "amount": 100, "tax_amount": 10,
+        "status": "paid"}).json()
+    assert created["status"] == "unpaid" and created["total"] == 110
+    assert created["supplier_name"] is None
+    paid = client.post(f"/api/purchases/{created['id']}/pay", headers=h,
+                       json={"amount": 20})
+    assert paid.status_code == 200 and paid.json()["balance_due"] == 90
+    assert client.patch(f"/api/purchases/{created['id']}", headers=h,
+                        json={"amount": 80}).status_code == 409
+    note = client.patch(f"/api/purchases/{created['id']}", headers=h,
+                        json={"notes": "Payment receipt attached"})
+    assert note.status_code == 200 and note.json()["notes"] == "Payment receipt attached"
+    assert client.delete(f"/api/purchases/{created['id']}", headers=h).status_code == 409
+
+
 def test_payments_partial_overpay_refund(client, owner):
     h = owner["headers"]
     cust = make_customer(client, h)
