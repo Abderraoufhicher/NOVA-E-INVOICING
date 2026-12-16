@@ -69,6 +69,8 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
         raise HTTPException(401, "User not found or inactive")
     if payload["company_id"] != user.company_id:
         raise HTTPException(401, "Token is no longer valid")
+    if payload["auth_version"] != user.auth_version:
+        raise HTTPException(401, "Session has been revoked")
     tenant_company_id = getattr(request.state, "tenant_company_id", None)
     if tenant_company_id and tenant_company_id != user.company_id:
         raise HTTPException(403, "Token does not belong to this workspace")
