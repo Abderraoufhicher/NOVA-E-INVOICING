@@ -767,7 +767,9 @@ function DocumentEditor({ id }) {
               <button className="btn soft block" disabled={busy || isNew} onClick={() => action('remind')}>⏰ {t('remind')}</button>
               <button className="btn ghost block" disabled={busy || isNew} onClick={() => setPayOpen(true)}>💳 {t('recordPayment')}</button>
               <button className="btn ghost block" disabled={busy || isNew} onClick={() => dl('pdf')}>⬇ {t('downloadPdf')}</button>
-              <button className="btn ghost block" disabled={busy || isNew} onClick={() => dl('ubl')}>⬇ {t('downloadUbl')}</button>
+              {['invoice', 'credit_note'].includes(doc.doc_type) && (
+                <button className="btn ghost block" disabled={busy || isNew} onClick={() => dl('ubl')}>⬇ {t('downloadUbl')}</button>
+              )}
               <button className="btn ghost block" disabled={busy || isNew} onClick={() => action('duplicate')}>⧉ {t('duplicate')}</button>
               <button className="btn ghost block" disabled={busy || isNew} onClick={() => setConvertOpen(true)}>⇄ {t('convert')}</button>
               {!isNew && <button className="btn danger block" disabled={busy} onClick={async () => {
