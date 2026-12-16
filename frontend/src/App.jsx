@@ -1431,6 +1431,7 @@ function Reports() {
       setState({ rows: null, totals: null, loading: false, error });
     }
   };
+  useEffect(() => { generate(); }, [kind]); // eslint-disable-line
   const columns = state.rows?.length ? Object.keys(state.rows[0]) : [];
   const totalEntries = state.totals && typeof state.totals === 'object'
     ? Object.entries(state.totals) : [];
@@ -1452,9 +1453,6 @@ function Reports() {
           <Field label={t('endDate')}><input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></Field>
         </div>
         {dateFrom && dateTo && dateFrom > dateTo && <p className="err">{t('invalidDateRange')}</p>}
-        <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-          <button className="btn" disabled={state.loading || (!!dateFrom && !!dateTo && dateFrom > dateTo)} onClick={generate}>{t('generate')}</button>
-        </div>
       </div>
       {totalEntries.length > 0 && (
         <div className="grid two">
