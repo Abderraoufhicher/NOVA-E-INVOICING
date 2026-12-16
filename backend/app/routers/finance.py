@@ -8,8 +8,8 @@ from ..db import get_db
 from ..deps import block_sales, current_user, require_write
 from ..helpers import apply_fields, get_tenant, paginate, parse_date
 from ..models import (Company, Customer, Document, Payment, Purchase, Recurring,
-                      ReminderLog, ReminderSettings, Supplier, User)
-from ..serializers import document_out, payment_out, purchase_out
+                      ReminderLog, ReminderSettings, Supplier, User, PurchasePayment)
+from ..serializers import document_out, payment_out, purchase_out, purchase_payment_out
 from ..services import D, add_interval, audit, money, refresh_payment_status, send_email
 from .documents import build_document, issue_document, set_lines, validate_parties
 
@@ -100,7 +100,9 @@ async def patch_purchase(pid: int, request: Request, user: User = Depends(sales_
         raise HTTPException(404, "Not found")
     body = await request.json()
     financial_fields = {"supplier_id", "number", "date", "amount", "tax_amount", "currency"}
-    if D(p.paid_amount) > 0 and financial_fields.intersection(body):
+    has_payment_history = db.query(PurchasePayment.id).filter_by(
+        company_id=user.company_id, purchase_id=p.id).first() is not None
+    if has_payment_history and financial_fields.intersection(body):
         raise HTTPException(409, "Financial purchase details are locked after a payment; update notes or due date only")
     amounts = validate_purchase_payload(db, user.company_id, body, current=p)
     body.update({field: str(value) for field, value in amounts.items()})
@@ -115,8 +117,9 @@ def delete_purchase(pid: int, user: User = Depends(sales_write), db: Session = D
     p = db.query(Purchase).filter_by(id=pid, company_id=user.company_id).with_for_update().first()
     if not p:
         raise HTTPException(404, "Not found")
-    if D(p.paid_amount) > 0:
-        raise HTTPException(409, "A purchase with recorded payments cannot be deleted")
+    if db.query(PurchasePayment.id).filter_by(
+            company_id=user.company_id, purchase_id=p.id).first():
+        raise HTTPException(409, "A purchase with payment history cannot be deleted")
     db.delete(p); db.commit()
     return {"ok": True}
 
@@ -140,11 +143,55 @@ async def pay_purchase(pid: int, request: Request, user: User = Depends(sales_wr
         raise HTTPException(422, "amount must be a valid positive number")
     if D(p.paid_amount) + amount > total:
         raise HTTPException(422, "Payment exceeds purchase balance")
+    payment = PurchasePayment(
+        company_id=user.company_id, purchase_id=p.id, amount=money(amount),
+        method=str(body.get("method") or "bank_transfer"),
+        date=parse_date(body.get("date"), date.today()),
+        reference=str(body.get("reference") or "")[:255],
+        notes=str(body.get("notes") or ""),
+    )
+    db.add(payment)
     p.paid_amount = money(D(p.paid_amount) + amount)
     p.status = "paid" if p.paid_amount >= total else "partially_paid"
-    audit(db, user.company_id, user.id, "purchase.pay", "purchases", p.id, str(amount))
-    db.commit(); db.refresh(p)
-    return purchase_out(p)
+    audit(db, user.company_id, user.id, "purchase.pay", "purchases", p.id,
+          f"payment {payment.id} amount {amount}")
+    db.commit(); db.refresh(p); db.refresh(payment)
+    return {**purchase_out(p), "payment": purchase_payment_out(payment)}
+
+
+@router.get("/api/purchases/{pid}/payments")
+def list_purchase_payments(pid: int, user: User = Depends(block_sales),
+                            db: Session = Depends(get_db)):
+    purchase = get_tenant(db, Purchase, pid, user.company_id)
+    rows = (db.query(PurchasePayment).filter_by(
+        company_id=user.company_id, purchase_id=purchase.id)
+        .order_by(PurchasePayment.id.desc()).all())
+    return [purchase_payment_out(payment) for payment in rows]
+
+
+@router.post("/api/purchases/{pid}/payments/{payment_id}/refund")
+def refund_purchase_payment(pid: int, payment_id: int,
+                            user: User = Depends(sales_write), db: Session = Depends(get_db)):
+    purchase = db.query(Purchase).filter_by(
+        id=pid, company_id=user.company_id).with_for_update().first()
+    if not purchase:
+        raise HTTPException(404, "Not found")
+    payment = db.query(PurchasePayment).filter_by(
+        id=payment_id, purchase_id=purchase.id, company_id=user.company_id
+    ).with_for_update().first()
+    if not payment:
+        raise HTTPException(404, "Payment not found")
+    if payment.status == "refunded":
+        raise HTTPException(409, "Payment already refunded")
+    payment.status = "refunded"
+    purchase.paid_amount = money(max(D(purchase.paid_amount) - D(payment.amount), D(0)))
+    total = D(purchase.amount) + D(purchase.tax_amount)
+    purchase.status = ("paid" if purchase.paid_amount >= total else
+                       "partially_paid" if purchase.paid_amount > 0 else "unpaid")
+    audit(db, user.company_id, user.id, "purchase.payment.refund", "purchases",
+          purchase.id, f"payment {payment.id} amount {payment.amount}")
+    db.commit(); db.refresh(purchase); db.refresh(payment)
+    return {**purchase_out(purchase), "payment": purchase_payment_out(payment)}
 
 
 # ---------------- Payments ----------------
