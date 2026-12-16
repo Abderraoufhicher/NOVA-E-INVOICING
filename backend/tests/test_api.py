@@ -239,6 +239,25 @@ def test_issued_immutable_and_credit_note_path(client, owner):
 
 
 
+
+def test_supplier_balances_include_purchase_payments_without_mixing_currencies(client, owner):
+    h = owner["headers"]
+    supplier = client.post("/api/suppliers", headers=h,
+                           json={"name": "Currency supplier"}).json()
+    usd_purchase = client.post("/api/purchases", headers=h, json={
+        "supplier_id": supplier["id"], "amount": 100, "tax_amount": 10,
+        "currency": "USD"}).json()
+    assert client.post(f"/api/purchases/{usd_purchase['id']}/pay", headers=h,
+                       json={"amount": 20}).status_code == 200
+    client.post("/api/purchases", headers=h, json={
+        "supplier_id": supplier["id"], "amount": 50, "tax_amount": 0,
+        "currency": "EUR"})
+    result = client.get(f"/api/suppliers/{supplier['id']}", headers=h).json()
+    assert result["currency"] == "USD" and result["outstanding"] == 90
+    assert result["balances_by_currency"]["USD"]["outstanding"] == 90
+    assert result["balances_by_currency"]["EUR"]["outstanding"] == 50
+
+
 def test_supplier_invoice_ubl_party_orientation_and_payment_boundary(client, owner):
     h = owner["headers"]
     supplier = client.post("/api/suppliers", headers=h, json={
