@@ -322,6 +322,7 @@ const ENTRIES = {
   role_finance_manager: ['Finance manager', 'مدير مالي', 'Responsable financier'],
   role_sales: ['Sales', 'المبيعات', 'Ventes'],
   role_read_only: ['Read only', 'قراءة فقط', 'Lecture seule'],
+  memberSince: ['Member since', 'تاريخ الانضمام', 'Membre depuis'],
   subscriptionTitle: ['Subscription & plans', 'الاشتراك والخطط', 'Abonnement et plans'],
   subscriptionSub: ['Your current plan and available upgrades', 'خطتك الحالية والترقيات المتاحة', 'Votre plan actuel et les options disponibles'],
   renewsOn: ['Renews on', 'يتجدد في', 'Renouvellement le'],
