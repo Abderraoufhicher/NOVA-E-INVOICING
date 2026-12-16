@@ -1348,7 +1348,7 @@ function Team() {
   const { data, loading, error, reload } = useFetch('/api/team');
   const [inviting, setInviting] = useState(false);
   const rows = asArray(data);
-  const roles = ['admin', 'accountant', 'finance_manager', 'sales', 'read_only'];
+  const roles = ['owner', 'admin', 'accountant', 'finance_manager', 'sales', 'read_only'];
   const patch = async (r, body) => {
     try { await api.patch(`/api/team/${r.id}`, body); notify(t('updated')); reload(); }
     catch (e) { notify(e.network ? t('backendDown') : e.message, true); }
@@ -1382,7 +1382,7 @@ function Team() {
         <CrudForm endpoint="/api/team/invite" record={{}} title={t('inviteMember')}
           fields={[
             { key: 'email', label: 'email', type: 'email', required: true },
-            { key: 'role', label: 'role', type: 'select', options: roles.map((r) => ({ value: r, labelKey: `role_${r}` })) },
+            { key: 'role', label: 'role', type: 'select', options: roles.filter((r) => r !== 'owner').map((r) => ({ value: r, labelKey: `role_${r}` })) },
           ]}
           onClose={() => setInviting(false)} onDone={() => { setInviting(false); reload(); }} />
       )}
