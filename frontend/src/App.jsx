@@ -363,7 +363,10 @@ function Shell({ route, children }) {
   const [open, setOpen] = useState(false);
   const user = me?.user || me || {};
   const company = me?.company || {};
-  const signOut = () => { setToken(null); go(''); };
+  const signOut = async () => {
+    try { await api.post('/api/auth/logout'); } catch { /* local sign-out must still work offline */ }
+    finally { setToken(null); go(''); }
+  };
   return (
     <div className="shell">
       <aside className={`sidebar ${open ? 'open' : ''}`}>
