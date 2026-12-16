@@ -178,7 +178,23 @@ class Purchase(Base):
     paid_amount = Column(Numeric(14, 2), default=Decimal("0"))
     notes = Column(Text, default="")
     supplier = relationship("Supplier")
+    payments = relationship("PurchasePayment", cascade="all, delete-orphan", order_by="PurchasePayment.id")
     created_at = Column(DateTime, default=now)
+
+
+class PurchasePayment(Base):
+    __tablename__ = "purchase_payments"
+    id = Column(Integer, primary_key=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    purchase_id = Column(Integer, ForeignKey("purchases.id"), nullable=False, index=True)
+    amount = Column(Numeric(14, 2), nullable=False)
+    method = Column(String(50), default="bank_transfer")
+    date = Column(Date, default=date.today)
+    reference = Column(String(255), default="")
+    notes = Column(Text, default="")
+    status = Column(String(30), default="completed")  # completed | refunded
+    created_at = Column(DateTime, default=now)
+    purchase = relationship("Purchase")
 
 
 class Sequence(Base):
