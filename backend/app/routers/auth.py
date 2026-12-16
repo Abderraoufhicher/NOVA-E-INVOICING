@@ -133,7 +133,8 @@ async def reset(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(400, "Invalid or expired reset token")
     user = db.get(User, row.user_id)
     user.password_hash = hash_password(password)
-    row.used = True
+    db.query(PasswordResetToken).filter_by(user_id=user.id, used=False).update(
+        {"used": True}, synchronize_session=False)
     audit(db, user.company_id, user.id, "auth.password_reset", "user", user.id)
     db.commit()
     return {"ok": True}
