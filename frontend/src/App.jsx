@@ -959,7 +959,7 @@ function CrudForm({ endpoint, fields, record, title, onClose, onDone, method }) 
                 {(f.options || []).map((o) => <option key={o.value} value={o.value}>{o.labelKey ? t(o.labelKey) : o.label}</option>)}
               </select>
             ) : f.type === 'lines' ? (
-              <div className="stack">
+              <div style={{ display: 'grid', gap: 12 }}>
                 {(form[f.key] || []).map((line, index) => (
                   <div className="card" key={index}>
                     <div className="form-grid">
