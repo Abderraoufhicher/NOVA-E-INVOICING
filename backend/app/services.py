@@ -425,32 +425,62 @@ def document_ubl(company, doc, tax_inclusive=False, reverse_charge=False, source
         if source_document.issue_date:
             el(invoice_reference, "cbc:IssueDate", source_document.issue_date.isoformat())
 
-    def add_party(parent_tag, name, tax_id, address):
+    def add_party(parent_tag, name, tax_id, address, *, legal_name=None,
+                  registration_number=None, city=None, country=None,
+                  email=None, phone=None, website=None):
         party = el(el(root, parent_tag), "cac:Party")
         party_name = el(party, "cac:PartyName")
         el(party_name, "cbc:Name", name or "—")
-        if address:
+        if address or city or country:
             postal = el(party, "cac:PostalAddress")
-            el(postal, "cbc:StreetName", address)
+            if address:
+                el(postal, "cbc:StreetName", address)
+            if city:
+                el(postal, "cbc:CityName", city)
+            if country:
+                country_node = el(postal, "cac:Country")
+                el(country_node, "cbc:IdentificationCode", country)
         if tax_id:
             tax_scheme = el(party, "cac:PartyTaxScheme")
             el(tax_scheme, "cbc:CompanyID", tax_id)
             scheme = el(tax_scheme, "cac:TaxScheme")
             el(scheme, "cbc:ID", "VAT")
         legal = el(party, "cac:PartyLegalEntity")
-        el(legal, "cbc:RegistrationName", name or "—")
+        el(legal, "cbc:RegistrationName", legal_name or name or "—")
+        if registration_number:
+            el(legal, "cbc:CompanyID", registration_number)
+        if website and str(website).startswith(("https://", "http://")):
+            el(party, "cbc:WebsiteURI", website)
+        if email or phone:
+            contact = el(party, "cac:Contact")
+            if phone:
+                el(contact, "cbc:Telephone", phone)
+            if email:
+                el(contact, "cbc:ElectronicMail", email)
 
     purchase_document = bool(doc.supplier_id and not doc.customer_id)
+    company_party = {
+        "legal_name": company.legal_name or company.name,
+        "registration_number": company.registration_number,
+        "city": company.city,
+        "country": company.country,
+        "email": company.email,
+        "phone": company.phone,
+        "website": company.website,
+    }
+    company_trade_name = company.name
     if purchase_document:
         supplier = doc.supplier
         add_party("cac:AccountingSupplierParty",
                   supplier.name if supplier else "Supplier",
                   supplier.tax_id if supplier else "",
                   supplier.address if supplier else "")
-        add_party("cac:AccountingCustomerParty", company.name, company.tax_id, company.address)
+        add_party("cac:AccountingCustomerParty", company_trade_name, company.tax_id,
+                  company.address, **company_party)
     else:
         customer = doc.customer
-        add_party("cac:AccountingSupplierParty", company.name, company.tax_id, company.address)
+        add_party("cac:AccountingSupplierParty", company_trade_name, company.tax_id,
+                  company.address, **company_party)
         add_party("cac:AccountingCustomerParty",
                   customer.name if customer else "Customer",
                   customer.tax_id if customer else "",
