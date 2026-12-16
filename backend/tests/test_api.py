@@ -243,6 +243,9 @@ def test_credit_and_debit_notes_adjust_receivables_and_aging_reports(client, own
     customer = make_customer(client, h, name="Balance customer")
     due_date = (date.today() - timedelta(days=40)).isoformat()
     invoice = make_invoice(client, h, customer["id"], due_date=due_date)
+    incoming_payment = client.post("/api/payments", headers=h, json={
+        "document_id": invoice["id"], "amount": 50})
+    assert incoming_payment.status_code == 201
 
     credit = client.post("/api/documents", headers=h, json={
         "doc_type": "credit_note", "source_document_id": invoice["id"],
@@ -257,13 +260,13 @@ def test_credit_and_debit_notes_adjust_receivables_and_aging_reports(client, own
     assert client.post(f"/api/documents/{debit.json()['id']}/issue", headers=h).status_code == 200
 
     customer_out = client.get(f"/api/customers/{customer['id']}", headers=h).json()
-    assert customer_out["outstanding"] == 90 and customer_out["overdue"] == 70
+    assert customer_out["outstanding"] == 40 and customer_out["overdue"] == 20
     aging = client.get("/api/reports/aging", headers=h).json()
     row = next(item for item in aging["rows"] if item["customer_id"] == customer["id"])
-    assert row["total"] == 90 and row["days_31_60"] == 70 and row["current"] == 20
+    assert row["total"] == 40 and row["days_31_60"] == 20 and row["current"] == 20
     summary = client.get("/api/analytics/summary", headers=h).json()
-    assert summary["currencies"]["USD"]["outstanding"] == 90
-    assert summary["currencies"]["USD"]["overdue"] == 70
+    assert summary["currencies"]["USD"]["outstanding"] == 40
+    assert summary["currencies"]["USD"]["overdue"] == 20
     sales = client.get("/api/reports/sales", headers=h).json()
     assert sales["totals"]["USD"]["total"] == 90
 
@@ -276,13 +279,13 @@ def test_credit_and_debit_notes_adjust_receivables_and_aging_reports(client, own
     assert partial_refund.json()["document"]["status"] == "partially_refunded"
     assert partial_refund.json()["payment"]["status"] == "refunded"
     updated_customer = client.get(f"/api/customers/{customer['id']}", headers=h).json()
-    assert updated_customer["outstanding"] == 100 and updated_customer["overdue"] == 80
+    assert updated_customer["outstanding"] == 50 and updated_customer["overdue"] == 30
     final_refund = client.post(f"/api/credit-notes/{credit.json()['id']}/refund",
                                headers=h, json={"amount": 30})
     assert final_refund.status_code == 200
     assert final_refund.json()["document"]["status"] == "refunded"
     fully_refunded_customer = client.get(f"/api/customers/{customer['id']}", headers=h).json()
-    assert fully_refunded_customer["outstanding"] == 130
+    assert fully_refunded_customer["outstanding"] == 80
 
 
 def test_credit_notes_require_source_invoice_and_cannot_overcredit(client, owner):
