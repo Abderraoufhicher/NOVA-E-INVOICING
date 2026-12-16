@@ -100,9 +100,18 @@ def test_tenant_isolation_idor(client):
 
 
 def test_company_and_branding(client, owner):
-    r = client.patch("/api/company", headers=owner["headers"],
-                     json={"brand_color": "#ff0000", "tax_id": "TAX1", "invoice_prefix": "ACME"})
+    r = client.patch("/api/company", headers=owner["headers"], json={
+        "brand_color": "#ff0000", "tax_id": "TAX1", "invoice_prefix": "ACME",
+        "legal_name": "Acme Legal LLC", "website": "https://acme.example",
+        "city": "Dubai", "registration_number": "REG-100",
+        "bank_details": "IBAN AE000000000000", "footer_text": "Thank you for your business",
+    })
     assert r.status_code == 200 and r.json()["invoice_prefix"] == "ACME"
+    assert r.json()["legal_name"] == "Acme Legal LLC"
+    assert r.json()["website"] == "https://acme.example" and r.json()["city"] == "Dubai"
+    assert r.json()["registration_number"] == "REG-100"
+    assert r.json()["bank_details"] == "IBAN AE000000000000"
+    assert r.json()["footer_text"] == "Thank you for your business"
     branding = client.get("/api/company/branding", headers=owner["headers"]).json()
     assert branding["brand_color"] == "#ff0000"
 
