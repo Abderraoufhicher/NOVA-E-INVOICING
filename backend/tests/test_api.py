@@ -43,7 +43,7 @@ def test_password_reset_flow(client, db, monkeypatch):
     monkeypatch.setattr(services, "get_email_adapter", lambda: CaptureEmailAdapter())
     o = register(client)
     r = client.post("/api/auth/forgot-password", json={"email": o["email"]})
-    assert r.status_code == 200 and r.json()["email_sent"] is False
+    assert r.status_code == 200 and r.json() == {"ok": True, "message": "If the account exists, password reset instructions will be sent."}
     token = captured["body"].split(": ")[-1].strip()
     log = db.query(EmailLog).filter_by(kind="password_reset").first()
     assert token not in log.body and "REDACTED" in log.body
@@ -55,6 +55,9 @@ def test_password_reset_flow(client, db, monkeypatch):
                        json={"token": token, "password": "newpassword2"}).status_code == 400
     assert client.post("/api/auth/login",
                        json={"email": o["email"], "password": "newpassword1"}).status_code == 200
+    unknown = client.post("/api/auth/forgot-password", json={"email": "not-registered@test.com"})
+    assert unknown.status_code == 200
+    assert unknown.json() == r.json()
 
 
 def test_tenant_isolation_idor(client):
