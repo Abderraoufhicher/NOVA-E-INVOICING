@@ -373,7 +373,10 @@ def delete_recurring(rid: int, user: User = Depends(require_write), db: Session 
 
 @router.post("/api/recurring/{rid}/run", status_code=201)
 def run_recurring(rid: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
-    r = get_tenant(db, Recurring, rid, user.company_id)
+    # Serialize concurrent scheduler/manual requests for the same schedule.
+    r = db.query(Recurring).filter_by(id=rid, company_id=user.company_id).with_for_update().first()
+    if not r:
+        raise HTTPException(404, "Not found")
     if not r.active:
         raise HTTPException(409, "Recurring schedule is inactive")
     today = date.today()
@@ -394,6 +397,7 @@ def run_recurring(rid: int, user: User = Depends(require_write), db: Session = D
             "notes": r.notes}
     doc = build_document(db, user, body)
     doc.recurring_id = r.id
+    doc.recurring_period = scheduled_for
     if r.auto_issue:
         issue_document(db, user, doc)
     r.last_document_id = doc.id
