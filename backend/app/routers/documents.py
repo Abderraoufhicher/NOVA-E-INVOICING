@@ -47,6 +47,8 @@ def set_lines(db, doc, lines):
         if not isinstance(line, dict):
             raise HTTPException(422, f"Line {index} must be an object")
         description = str(line.get("description") or "").strip()
+        if not description:
+            raise HTTPException(422, f"Line {index} description is required")
         if len(description) > 2000:
             raise HTTPException(422, f"Line {index} description is too long")
         quantity = _validated_decimal(line.get("quantity", 1), f"Line {index} quantity", "1")
@@ -55,6 +57,8 @@ def set_lines(db, doc, lines):
         discount = _validated_decimal(line.get("discount_percent", 0), f"Line {index} discount_percent")
         if quantity <= 0 or quantity > Decimal("99999999999.999"):
             raise HTTPException(422, f"Line {index} quantity must be positive and within supported limits")
+        if quantity * unit_price * (Decimal("1") + tax_rate / Decimal("100")) > Decimal("999999999999.99"):
+            raise HTTPException(422, f"Line {index} total exceeds the supported amount")
         if unit_price < 0 or unit_price > Decimal("999999999999.99"):
             raise HTTPException(422, f"Line {index} unit_price is outside supported limits")
         if tax_rate < 0 or tax_rate > 100:
@@ -84,6 +88,9 @@ def set_lines(db, doc, lines):
             description=line["description"], quantity=line["quantity"],
             unit_price=line["unit_price"], tax_rate=line["tax_rate"],
             discount_percent=line["discount_percent"], line_total=line_total))
+    max_amount = Decimal("999999999999.99")
+    if max(subtotal, tax_total, total) > max_amount:
+        raise HTTPException(422, "Document total exceeds the supported amount")
     doc.subtotal, doc.tax_total, doc.total = subtotal, tax_total, total
 
 
@@ -104,6 +111,10 @@ def build_document(db, user, body, source=None):
     validate_parties(db, user.company_id, body)
     source_document_id = source.id if source else body.get("source_document_id")
     if source_document_id:
+        try:
+            source_document_id = int(source_document_id)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "source_document_id must be an integer")
         get_tenant(db, Document, source_document_id, user.company_id)
     doc = Document(company_id=user.company_id, doc_type=doc_type, status="draft",
                    currency=body.get("currency") or company.currency,
