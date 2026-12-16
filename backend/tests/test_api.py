@@ -879,7 +879,9 @@ def test_reports_and_csv(client, owner):
                        due_date=(date.today() - timedelta(days=40)).isoformat())
     client.post("/api/payments", headers=h, json={"document_id": doc["id"], "amount": 10})
     client.post("/api/purchases", headers=h,
-                json={"amount": 20, "tax_amount": 2, "category": "rent"})
+                json={"amount": 20, "tax_amount": 2, "category": "rent", "currency": "USD"})
+    client.post("/api/purchases", headers=h,
+                json={"amount": 5, "tax_amount": 0.5, "category": "rent", "currency": "EUR"})
     for name in ("sales", "purchases", "aging", "customer-balances",
                  "collections", "tax", "expenses"):
         r = client.get(f"/api/reports/{name}", headers=h)
@@ -887,6 +889,12 @@ def test_reports_and_csv(client, owner):
         assert "rows" in r.json() and "totals" in r.json()
     aging = client.get("/api/reports/aging", headers=h).json()
     assert aging["rows"][0]["days_31_60"] == 100
+    assert aging["totals"]["USD"]["total"] == 100
+    balances = client.get("/api/reports/customer-balances", headers=h).json()
+    assert balances["totals"]["USD"]["total"] == 100
+    expenses = client.get("/api/reports/expenses", headers=h).json()
+    assert expenses["totals"]["USD"]["total"] == 22
+    assert expenses["totals"]["EUR"]["total"] == 5.5
     tax = client.get("/api/reports/tax", headers=h).json()
     assert tax["totals"]["USD"]["output_tax"] == 10
     assert tax["totals"]["USD"]["input_tax"] == 2
