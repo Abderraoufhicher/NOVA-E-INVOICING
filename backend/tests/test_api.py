@@ -418,6 +418,24 @@ def test_reminders_dedupe(client, owner):
 
 
 
+
+def test_reminder_maximum_per_invoice_setting_is_enforced(client, owner):
+    h = owner["headers"]
+    customer = make_customer(client, h)
+    make_invoice(client, h, customer["id"], due_date=date.today().isoformat())
+    saved = client.put("/api/reminders/settings", headers=h, json={
+        "enabled": True, "offsets_days": [0], "max_reminders": 0, "channel": "email"})
+    assert saved.status_code == 200 and saved.json()["max_reminders"] == 0
+    assert client.post("/api/reminders/run", headers=h).json()["created"] == 0
+    assert client.get("/api/reminders/logs", headers=h).json() == []
+    enabled = client.put("/api/reminders/settings", headers=h, json={"max_reminders": 1})
+    assert enabled.status_code == 200 and enabled.json()["max_reminders"] == 1
+    assert client.post("/api/reminders/run", headers=h).json()["created"] == 1
+    assert client.post("/api/reminders/run", headers=h).json()["created"] == 0
+    assert client.put("/api/reminders/settings", headers=h,
+                      json={"max_reminders": 21}).status_code == 422
+
+
 def test_reminder_catchup_sends_only_latest_missed_offset(client, owner):
     h = owner["headers"]
     customer = make_customer(client, h)
