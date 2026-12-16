@@ -627,7 +627,7 @@ function DocumentEditor({ id }) {
   const [payOpen, setPayOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
   const customersQ = useFetch('/api/customers');
-  const taxSettingsQ = useFetch('/api/tax/settings');
+  const taxSettingsQ = useFetch('/api/tax/calculation-settings');
   const customers = asArray(customersQ.data);
   const taxRates = Array.isArray(taxSettingsQ.data?.rates) ? taxSettingsQ.data.rates : [];
   const taxSettings = taxSettingsQ.data || {};
