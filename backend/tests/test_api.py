@@ -141,6 +141,8 @@ def test_rejects_invalid_invoice_amounts_and_cross_tenant_catalog_items(client):
             assert response.status_code == 422, (field, invalid_id, response.text)
 
     invalid_payloads = [
+        {"currency": "US", "lines": [{"description": "x", "quantity": 1, "unit_price": 10}]},
+        {"language": "de", "lines": [{"description": "x", "quantity": 1, "unit_price": 10}]},
         {"lines": [{"description": "x", "quantity": 0, "unit_price": 10}]},
         {"lines": [{"description": "x", "quantity": -1, "unit_price": 10}]},
         {"lines": [{"description": "x", "quantity": "NaN", "unit_price": 10}]},
@@ -486,6 +488,9 @@ def test_recurring_schedule_rejects_invalid_data_and_foreign_customers(client, o
         {**base, "interval": "daily"},
         {**base, "doc_type": "not-a-document"},
         {**base, "doc_type": "credit_note"},
+        {**base, "currency": "US"},
+        {**base, "language": "de"},
+        {**base, "name": "x" * 256},
         {**base, "due_days": -1},
         {**base, "due_days": 3651},
         {**base, "auto_issue": "false"},
