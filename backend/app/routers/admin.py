@@ -235,11 +235,19 @@ def analytics(request: Request, user: User = Depends(current_user), db: Session 
                                     name=d.customer.name if d.customer else "")
                 top_customer["invoiced"] -= D(d.total)
     doc_currency = {d.id: d.currency for d in docs}
+    credit_currency = {d.id: d.currency for d in credits}
     for p in payments:
         if p.date and in_range(p.date) and p.document_id in doc_currency:
             cur = doc_currency[p.document_id]
             bucket(cur)["collected"] += D(p.amount)
             trend[p.date.isoformat()]["collected"] += D(p.amount)
+    credit_refunds = db.query(Payment).filter_by(
+        company_id=user.company_id, status="refunded").all()
+    for payment in credit_refunds:
+        if payment.date and in_range(payment.date) and payment.document_id in credit_currency:
+            cur = credit_currency[payment.document_id]
+            bucket(cur)["collected"] -= D(payment.amount)
+            trend[payment.date.isoformat()]["collected"] -= D(payment.amount)
     currencies_out = {}
     for cur, b in currencies.items():
         rate = float(money(b["collected"] / b["invoiced"] * 100)) if b["invoiced"] > 0 else 0.0
@@ -386,19 +394,27 @@ def report(report: str, request: Request, user: User = Depends(current_user),
         totals = {"total": num(sum(D(str(r["total"] if report == "aging" else r["balance"]))
                                     for r in rows))}
     elif report == "collections":
-        payments = db.query(Payment).filter_by(company_id=cid, status="completed").all()
+        payments = db.query(Payment).filter_by(company_id=cid).all()
         per_cur = defaultdict(lambda: D(0))
         for p in payments:
             if not in_range(p.date):
                 continue
             doc = db.get(Document, p.document_id)
-            cur = doc.currency if doc else ""
+            if not doc or doc.customer_id is None or doc.supplier_id is not None:
+                continue
+            if p.status == "completed" and doc.doc_type in ("invoice", "debit_note"):
+                amount = D(p.amount)
+            elif p.status == "refunded" and doc.doc_type == "credit_note":
+                amount = -D(p.amount)
+            else:
+                continue
+            cur = doc.currency
             rows.append({"payment_id": p.id, "document_id": p.document_id,
-                         "number": doc.number if doc else "",
-                         "customer": doc.customer.name if doc and doc.customer else "",
+                         "number": doc.number or "", "customer": doc.customer.name if doc.customer else "",
                          "date": p.date.isoformat(), "method": p.method,
-                         "reference": p.reference, "currency": cur, "amount": num(p.amount)})
-            per_cur[cur] += D(p.amount)
+                         "reference": p.reference, "currency": cur, "amount": num(amount),
+                         "status": p.status})
+            per_cur[cur] += amount
         totals = {c: {"collected": num(v)} for c, v in per_cur.items()}
     elif report == "tax":
         docs = db.query(Document).filter(Document.company_id == cid,
