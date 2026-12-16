@@ -19,7 +19,7 @@ This document separates capabilities implemented in the repository from integrat
 
 ## External integrations still required before a real production launch
 
-- **Central identity:** NOVA Identity is currently documented as an integration target. The E-Invoicing application still has its local authentication flow; OIDC must be implemented and tested against a running NOVA Identity issuer before claiming SSO.
+- **Central identity:** NOVA Identity is currently documented as an integration target. The E-Invoicing application still has its local authentication flow; OIDC must be implemented and tested against a running NOVA Identity issuer before claiming SSO. Production MFA and verified-email enforcement must be supplied by that identity provider or implemented and independently tested before relying on local authentication for enterprise accounts.
 - **Live payment processing:** payment and refund endpoints currently record manual transactions and use the sandbox adapter. Configure and verify a real payment provider, signed webhooks, idempotency, settlement reconciliation, and provider-side refund handling before accepting live payments.
 - **Email delivery:** configure production SMTP credentials, sender-domain authentication (SPF, DKIM, DMARC), delivery monitoring, and retry policy. Automated reminders are disabled until a tenant explicitly opts in.
 - **Jurisdiction-specific e-invoicing:** generic UBL XML generation is not the same as local tax-authority compliance. Select the legal jurisdiction for each company, implement the applicable profile and official XSD/business-rule validation, certificate/key management, submission protocol, acknowledgements, rejection handling, and legally required archival.
