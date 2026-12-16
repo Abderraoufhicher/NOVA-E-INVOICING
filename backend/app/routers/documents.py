@@ -142,6 +142,15 @@ def build_document(db, user, body, source=None):
                 raise HTTPException(422, "Credit and debit notes must use the source invoice customer")
         else:
             body["customer_id"] = source_document.customer_id
+        if body.get("supplier_id") not in (None, ""):
+            try:
+                requested_supplier_id = int(body["supplier_id"])
+            except (TypeError, ValueError):
+                raise HTTPException(422, "supplier_id must be a positive integer")
+            if requested_supplier_id != source_document.supplier_id:
+                raise HTTPException(422, "Credit and debit notes must use the source invoice supplier")
+        else:
+            body["supplier_id"] = source_document.supplier_id
         if body.get("currency") not in (None, ""):
             if str(body["currency"]).upper() != source_document.currency:
                 raise HTTPException(422, "Credit and debit notes must use the source invoice currency")
