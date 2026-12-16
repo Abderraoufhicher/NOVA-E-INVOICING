@@ -304,6 +304,15 @@ def test_rbac_roles(client, owner):
     team = client.get("/api/team", headers=h).json()
     assert len(team["members"]) == 4
 
+    admin_headers = invite_and_accept(client, h, "admin-role@test.com", "admin")
+    invite_and_accept(client, h, "member-role@test.com", "accountant")
+    updated_team = client.get("/api/team", headers=h).json()
+    member = next(m for m in updated_team["members"] if m["email"] == "member-role@test.com")
+    assert client.patch(f"/api/team/{member['id']}", headers=admin_headers,
+                        json={"role": "owner"}).status_code == 403
+    assert client.patch(f"/api/team/{member['id']}", headers=h,
+                        json={"role": "owner"}).status_code == 200
+
 
 def test_analytics_per_currency(client, owner):
     h = owner["headers"]
