@@ -10,9 +10,10 @@ from ..services import audit
 from .auth import validate_slug
 
 router = APIRouter(tags=["core"])
-COMPANY_FIELDS = ["name", "slug", "logo_url", "brand_color", "country", "currency",
-                  "language", "tax_id", "address", "email", "phone", "invoice_prefix",
-                  "default_tax_rate", "timezone"]
+COMPANY_FIELDS = ["name", "legal_name", "slug", "logo_url", "brand_color", "website",
+                  "city", "registration_number", "bank_details", "footer_text",
+                  "country", "currency", "language", "tax_id", "address", "email",
+                  "phone", "invoice_prefix", "default_tax_rate", "timezone"]
 PARTY_FIELDS = ["name", "email", "phone", "tax_id", "address", "language", "currency",
                 "payment_terms_days", "credit_limit", "notes"]
 CATALOG_FIELDS = ["name", "sku", "description", "unit", "price", "tax_rate",
