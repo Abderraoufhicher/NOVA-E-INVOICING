@@ -471,6 +471,18 @@ def validate_recurring_payload(db, user, body):
         raise HTTPException(422, "interval must be weekly|monthly|quarterly|annual")
     if body.get("doc_type", "invoice") != "invoice":
         raise HTTPException(422, "Recurring schedules can only generate invoices")
+    company = db.get(Company, user.company_id)
+    name = body.get("name") or ""
+    if not isinstance(name, str) or len(name) > 255:
+        raise HTTPException(422, "name must be 255 characters or fewer")
+    body["name"] = name.strip()
+    currency = str(body.get("currency") or company.currency or "USD").upper()
+    if len(currency) != 3 or not currency.isalpha():
+        raise HTTPException(422, "currency must be a three-letter ISO currency code")
+    language = str(body.get("language") or company.language or "en").lower()
+    if language not in {"en", "ar", "fr"}:
+        raise HTTPException(422, "language must be en, ar, or fr")
+    body["currency"], body["language"] = currency, language
     for field in ("active", "auto_issue"):
         if field in body and not isinstance(body[field], bool):
             raise HTTPException(422, f"{field} must be a boolean")
