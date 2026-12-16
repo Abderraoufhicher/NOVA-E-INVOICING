@@ -42,8 +42,14 @@ function LangSelect({ dark }) {
 }
 
 function Logo() {
-  const { t } = useApp();
-  return <a className="logo" href="#/"><span className="mark">◆</span>{t('brandShort')}</a>;
+  const { t, me } = useApp();
+  const logoUrl = me?.company?.logo_url;
+  const label = me?.company?.name || t('brandShort');
+  return <a className="logo" href="#/">
+    <span className="mark">{logoUrl
+      ? <img src={logoUrl} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />
+      : '◆'}</span>{label}
+  </a>;
 }
 
 function Loading() { return <div className="spinner" role="status" />; }
