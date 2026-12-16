@@ -442,6 +442,18 @@ def test_purchases_and_pay(client, owner):
     assert paid["status"] == "paid"
 
 
+
+def test_automated_reminders_are_opt_in_for_new_tenants(client, owner):
+    h = owner["headers"]
+    settings = client.get("/api/reminders/settings", headers=h).json()
+    assert settings["enabled"] is False and settings["max_reminders"] == 3
+    customer = make_customer(client, h)
+    make_invoice(client, h, customer["id"], due_date=date.today().isoformat())
+    result = client.post("/api/reminders/run", headers=h).json()
+    assert result["created"] == 0
+    assert client.get("/api/reminders/logs", headers=h).json() == []
+
+
 def test_reminders_dedupe(client, owner):
     h = owner["headers"]
     cust = make_customer(client, h)
