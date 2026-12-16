@@ -23,7 +23,7 @@ def validate_slug(slug):
 
 
 def auth_response(user, company):
-    return {"access_token": create_jwt(user.id, company.id, user.role),
+    return {"access_token": create_jwt(user.id, company.id, user.role, user.auth_version),
             "token_type": "bearer", "user": user_out(user), "company": company_out(company)}
 
 
@@ -101,6 +101,15 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
     return {"user": user_out(user), "company": company_out(db.get(Company, user.company_id))}
 
 
+@router.post("/api/auth/logout")
+def logout(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Revoke every access token issued to this user."""
+    user.auth_version += 1
+    audit(db, user.company_id, user.id, "auth.logout", "user", user.id)
+    db.commit()
+    return {"ok": True}
+
+
 @router.post("/api/auth/forgot-password")
 async def forgot(request: Request, db: Session = Depends(get_db)):
     body = await request.json()
@@ -130,6 +139,7 @@ async def reset(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(400, "Invalid or expired reset token")
     user = db.get(User, row.user_id)
     user.password_hash = hash_password(password)
+    user.auth_version += 1
     db.query(PasswordResetToken).filter_by(user_id=user.id, used=False).update(
         {"used": True}, synchronize_session=False)
     audit(db, user.company_id, user.id, "auth.password_reset", "user", user.id)
