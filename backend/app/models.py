@@ -42,6 +42,7 @@ class User(Base):
     name = Column(String(255), default="")
     role = Column(String(50), default="owner")
     active = Column(Boolean, default=True)
+    auth_version = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, default=now)
     company = relationship("Company")
 
