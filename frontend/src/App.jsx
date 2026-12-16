@@ -627,15 +627,17 @@ function DocumentEditor({ id }) {
   const [payOpen, setPayOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
   const customersQ = useFetch('/api/customers');
+  const companyQ = useFetch('/api/company');
   const taxSettingsQ = useFetch('/api/tax/calculation-settings');
   const customers = asArray(customersQ.data);
   const taxRates = Array.isArray(taxSettingsQ.data?.rates) ? taxSettingsQ.data.rates : [];
   const taxSettings = taxSettingsQ.data || {};
-  const company = me?.company || {};
+  const company = me?.company || companyQ.data?.company || companyQ.data || {};
   const defaultTaxRate = Number(company.default_tax_rate) || 0;
 
   useEffect(() => {
     if (isNew) {
+      if (!me?.company && !companyQ.data) return;
       const today = new Date().toISOString().slice(0, 10);
       const due = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
       setDoc({
@@ -652,7 +654,7 @@ function DocumentEditor({ id }) {
       } catch (e) { setError(e); } finally { setLoading(false); }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, defaultTaxRate, companyQ.data]);
 
   const totals = useMemo(() => computeTotals(doc?.lines || [], {
     discountPercent: doc?.discount_percent,
