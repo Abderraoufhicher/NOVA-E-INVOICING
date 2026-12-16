@@ -420,12 +420,21 @@ def document_ubl(company, doc, tax_inclusive=False, reverse_charge=False, source
         legal = el(party, "cac:PartyLegalEntity")
         el(legal, "cbc:RegistrationName", name or "—")
 
-    add_party("cac:AccountingSupplierParty", company.name, company.tax_id, company.address)
-    customer = doc.customer
-    add_party("cac:AccountingCustomerParty",
-              customer.name if customer else "Customer",
-              customer.tax_id if customer else "",
-              customer.address if customer else "")
+    purchase_document = bool(doc.supplier_id and not doc.customer_id)
+    if purchase_document:
+        supplier = doc.supplier
+        add_party("cac:AccountingSupplierParty",
+                  supplier.name if supplier else "Supplier",
+                  supplier.tax_id if supplier else "",
+                  supplier.address if supplier else "")
+        add_party("cac:AccountingCustomerParty", company.name, company.tax_id, company.address)
+    else:
+        customer = doc.customer
+        add_party("cac:AccountingSupplierParty", company.name, company.tax_id, company.address)
+        add_party("cac:AccountingCustomerParty",
+                  customer.name if customer else "Customer",
+                  customer.tax_id if customer else "",
+                  customer.address if customer else "")
 
     document_discount = D(doc.discount_percent) / Decimal("100")
     tax_groups = {}
