@@ -429,6 +429,8 @@ def document_ubl(company, doc, tax_inclusive=False, reverse_charge=False, source
                   registration_number=None, city=None, country=None,
                   email=None, phone=None, website=None):
         party = el(el(root, parent_tag), "cac:Party")
+        if website and str(website).startswith(("https://", "http://")):
+            el(party, "cbc:WebsiteURI", website)
         party_name = el(party, "cac:PartyName")
         el(party_name, "cbc:Name", name or "—")
         if address or city or country:
@@ -449,8 +451,6 @@ def document_ubl(company, doc, tax_inclusive=False, reverse_charge=False, source
         el(legal, "cbc:RegistrationName", legal_name or name or "—")
         if registration_number:
             el(legal, "cbc:CompanyID", registration_number)
-        if website and str(website).startswith(("https://", "http://")):
-            el(party, "cbc:WebsiteURI", website)
         if email or phone:
             contact = el(party, "cac:Contact")
             if phone:
