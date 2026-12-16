@@ -82,7 +82,7 @@ def run_reminder_jobs(redis_client, today):
         company_ids = [row[0] for row in db.query(Company.id).order_by(Company.id.asc()).all()]
     for company_id in company_ids:
         key = f"nova:automation:reminders:{company_id}:{today.isoformat()}"
-        if not acquire(redis_client, key, ttl=23 * 60 * 60):
+        if not acquire(redis_client, key, ttl=55):
             continue
         with SessionLocal() as db:
             try:
