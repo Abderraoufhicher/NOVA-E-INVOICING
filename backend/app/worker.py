@@ -7,6 +7,7 @@ import logging
 import os
 import signal
 import time
+import uuid
 from datetime import date
 
 import redis
@@ -29,10 +30,38 @@ def stop(*_args):
 
 
 def acquire(redis_client, key, ttl=55):
+    token = uuid.uuid4().hex
     try:
-        return bool(redis_client.set(key, "1", nx=True, ex=ttl))
+        return token if redis_client.set(key, token, nx=True, ex=ttl) else None
     except redis.RedisError:
         logger.exception("Redis lock acquisition failed for %s", key)
+        return None
+
+
+def release(redis_client, key, token):
+    script = """
+    if redis.call('get', KEYS[1]) == ARGV[1] then
+      return redis.call('del', KEYS[1])
+    end
+    return 0
+    """
+    try:
+        redis_client.eval(script, 1, key, token)
+    except redis.RedisError:
+        logger.exception("Redis lock release failed for %s", key)
+
+
+def extend_lock(redis_client, key, token, ttl):
+    script = """
+    if redis.call('get', KEYS[1]) == ARGV[1] then
+      return redis.call('expire', KEYS[1], ARGV[2])
+    end
+    return 0
+    """
+    try:
+        return bool(redis_client.eval(script, 1, key, token, ttl))
+    except redis.RedisError:
+        logger.exception("Redis lock extension failed for %s", key)
         return False
 
 
@@ -49,7 +78,8 @@ def run_recurring_jobs(redis_client, today):
                .order_by(Recurring.next_date.asc(), Recurring.id.asc()).all())
     for recurring_id, scheduled_date in due:
         key = f"nova:automation:recurring:{recurring_id}:{scheduled_date.isoformat()}"
-        if not acquire(redis_client, key):
+        token = acquire(redis_client, key)
+        if not token:
             continue
         with SessionLocal() as db:
             try:
@@ -74,6 +104,7 @@ def run_recurring_jobs(redis_client, today):
                     db.rollback()
             except Exception:
                 db.rollback()
+                release(redis_client, key, token)
                 logger.exception("Recurring schedule %s failed", recurring_id)
 
 
@@ -82,7 +113,8 @@ def run_reminder_jobs(redis_client, today):
         company_ids = [row[0] for row in db.query(Company.id).order_by(Company.id.asc()).all()]
     for company_id in company_ids:
         key = f"nova:automation:reminders:{company_id}:{today.isoformat()}"
-        if not acquire(redis_client, key, ttl=55):
+        token = acquire(redis_client, key, ttl=600)
+        if not token:
             continue
         with SessionLocal() as db:
             try:
@@ -90,13 +122,17 @@ def run_reminder_jobs(redis_client, today):
                 if not operator:
                     logger.warning("No owner/admin available for reminder company %s", company_id)
                     db.rollback()
+                    release(redis_client, key, token)
                     continue
                 created = process_due_reminders(db, operator, today)
                 db.commit()
+                # Run once per company/day after success; failures release the lease for retry.
+                extend_lock(redis_client, key, token, 23 * 60 * 60)
                 if created:
                     logger.info("Created %s reminder(s) for company %s", len(created), company_id)
             except Exception:
                 db.rollback()
+                release(redis_client, key, token)
                 logger.exception("Reminder automation failed for company %s", company_id)
 
 
