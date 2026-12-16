@@ -169,6 +169,16 @@ def test_calculations_tax_discount_shipping(client, owner):
          "discount_percent": 20}])
     # subtotal 200+40=240; doc discount 10% -> 216; tax 200*.9*.10=18; total 216+18+20=254
     assert doc["subtotal"] == 240 and doc["tax_total"] == 18 and doc["total"] == 254
+    xml = ET.fromstring(client.get(f"/api/documents/{doc['id']}/ubl", headers=h).content)
+    ns = {"cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+          "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"}
+    monetary = xml.find("cac:LegalMonetaryTotal", ns)
+    assert monetary.find("cbc:LineExtensionAmount", ns).text == "240.00"
+    assert monetary.find("cbc:AllowanceTotalAmount", ns).text == "24.00"
+    assert monetary.find("cbc:ChargeTotalAmount", ns).text == "20.00"
+    assert monetary.find("cbc:TaxExclusiveAmount", ns).text == "236.00"
+    assert monetary.find("cbc:TaxInclusiveAmount", ns).text == "254.00"
+    assert monetary.find("cbc:PayableAmount", ns).text == "254.00"
 
 
 def test_tax_inclusive_and_reverse_charge(client, owner):
