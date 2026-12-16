@@ -38,19 +38,6 @@ def acquire(redis_client, key, ttl=55):
         return None
 
 
-def release(redis_client, key, token):
-    script = """
-    if redis.call('get', KEYS[1]) == ARGV[1] then
-      return redis.call('del', KEYS[1])
-    end
-    return 0
-    """
-    try:
-        redis_client.eval(script, 1, key, token)
-    except redis.RedisError:
-        logger.exception("Redis lock release failed for %s", key)
-
-
 def extend_lock(redis_client, key, token, ttl):
     script = """
     if redis.call('get', KEYS[1]) == ARGV[1] then
@@ -127,7 +114,7 @@ def run_reminder_jobs(redis_client, today):
                     continue
                 created = process_due_reminders(db, operator, today)
                 db.commit()
-                # Run once per company/day after success; failures release the lease for retry.
+                # Run once per company/day after success; failures use a short retry backoff.
                 extend_lock(redis_client, key, token, 25 * 60 * 60)
                 if created:
                     logger.info("Created %s reminder(s) for company %s", len(created), company_id)
