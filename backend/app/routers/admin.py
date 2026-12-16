@@ -88,6 +88,8 @@ async def patch_member(user_id: int, request: Request,
     if member.role == "owner" and (body.get("role") not in (None, "owner")
                                    or body.get("active") is False):
         raise HTTPException(409, "The company owner cannot be demoted or deactivated")
+    if body.get("role") == "owner" and user.role != "owner":
+        raise HTTPException(403, "Only the company owner can assign the owner role")
     if body.get("role"):
         if body["role"] not in ROLES:
             raise HTTPException(422, "Invalid role")
