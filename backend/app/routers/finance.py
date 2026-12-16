@@ -15,7 +15,7 @@ from .documents import build_document, issue_document, set_lines, validate_parti
 
 router = APIRouter(tags=["finance"])
 PURCHASE_FIELDS = ["supplier_id", "number", "date", "due_date", "amount", "tax_amount",
-                   "currency", "category", "status", "notes"]
+                   "currency", "category", "notes"]
 
 
 def sales_write(user: User = Depends(require_write)):
