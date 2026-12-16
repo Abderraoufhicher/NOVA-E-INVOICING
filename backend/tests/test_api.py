@@ -534,6 +534,20 @@ def test_failed_reminder_delivery_retries_after_24_hours(client, owner, db):
     assert immediate["created"] == 0
 
 
+
+def test_recurring_monthly_anchor_preserves_end_of_month_and_day():
+    from app.services import add_interval
+    jan_31 = date(2024, 1, 31)
+    feb_29 = add_interval(jan_31, "monthly", anchor_day=31, anchor_is_month_end=True)
+    mar_31 = add_interval(feb_29, "monthly", anchor_day=31, anchor_is_month_end=True)
+    assert feb_29 == date(2024, 2, 29) and mar_31 == date(2024, 3, 31)
+
+    jan_30 = date(2024, 1, 30)
+    feb_28 = add_interval(jan_30, "monthly", anchor_day=30, anchor_is_month_end=False)
+    mar_30 = add_interval(feb_28, "monthly", anchor_day=30, anchor_is_month_end=False)
+    assert feb_28 == date(2024, 2, 29) and mar_30 == date(2024, 3, 30)
+
+
 def test_recurring_schedule_rejects_invalid_data_and_foreign_customers(client, owner):
     foreign = register(client)
     foreign_customer = make_customer(client, foreign["headers"])
