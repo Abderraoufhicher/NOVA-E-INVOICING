@@ -136,6 +136,8 @@ const ENTRIES = {
   back: ['Back', 'رجوع', 'Retour'],
   kpiRevenue: ['Total invoiced', 'إجمالي المفوتر', 'Total facturé'],
   kpiOutstanding: ['Outstanding', 'المستحق', 'En attente'],
+  outstanding: ['Outstanding', 'المستحق', 'En attente'],
+  overdue: ['Overdue', 'المتأخر', 'En retard'],
   kpiOverdue: ['Overdue', 'المتأخر', 'En retard'],
   balancesByCurrency: ['Balances by currency', 'الأرصدة حسب العملة', 'Soldes par devise'],
   kpiDocuments: ['Documents', 'المستندات', 'Documents'],
