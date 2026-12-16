@@ -267,6 +267,23 @@ def test_credit_and_debit_notes_adjust_receivables_and_aging_reports(client, own
     sales = client.get("/api/reports/sales", headers=h).json()
     assert sales["totals"]["USD"]["total"] == 90
 
+    customer_payment_attempt = client.post("/api/payments", headers=h, json={
+        "document_id": credit.json()["id"], "amount": 1})
+    assert customer_payment_attempt.status_code == 409
+    partial_refund = client.post(f"/api/credit-notes/{credit.json()['id']}/refund",
+                                 headers=h, json={"amount": 10, "method": "bank_transfer"})
+    assert partial_refund.status_code == 200
+    assert partial_refund.json()["document"]["status"] == "partially_refunded"
+    assert partial_refund.json()["payment"]["status"] == "refunded"
+    updated_customer = client.get(f"/api/customers/{customer['id']}", headers=h).json()
+    assert updated_customer["outstanding"] == 100 and updated_customer["overdue"] == 80
+    final_refund = client.post(f"/api/credit-notes/{credit.json()['id']}/refund",
+                               headers=h, json={"amount": 30})
+    assert final_refund.status_code == 200
+    assert final_refund.json()["document"]["status"] == "refunded"
+    fully_refunded_customer = client.get(f"/api/customers/{customer['id']}", headers=h).json()
+    assert fully_refunded_customer["outstanding"] == 130
+
 
 def test_credit_notes_require_source_invoice_and_cannot_overcredit(client, owner):
     h = owner["headers"]
