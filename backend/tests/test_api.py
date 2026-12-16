@@ -890,8 +890,12 @@ def test_reports_and_csv(client, owner):
     doc = make_invoice(client, h, cust["id"],
                        due_date=(date.today() - timedelta(days=40)).isoformat())
     client.post("/api/payments", headers=h, json={"document_id": doc["id"], "amount": 10})
-    credit = client.post(f"/api/documents/{doc['id']}/convert", headers=h,
-                         json={"target_type": "credit_note"}).json()
+    credit_response = client.post("/api/documents", headers=h, json={
+        "doc_type": "credit_note", "source_document_id": doc["id"], "customer_id": cust["id"],
+        "lines": [{"description": "Partial credit", "quantity": 1, "unit_price": 20, "tax_rate": 0}],
+    })
+    assert credit_response.status_code == 201
+    credit = credit_response.json()
     assert client.post(f"/api/documents/{credit['id']}/issue", headers=h).status_code == 200
     refund = client.post(f"/api/credit-notes/{credit['id']}/refund", headers=h,
                          json={"amount": 10})
@@ -907,14 +911,14 @@ def test_reports_and_csv(client, owner):
         assert "rows" in r.json() and "totals" in r.json()
     sales = client.get("/api/reports/sales", headers=h).json()
     credit_row = next(row for row in sales["rows"] if row["doc_type"] == "credit_note")
-    assert credit_row["total"] == -110 and credit_row["paid"] == -10
-    assert credit_row["balance_due"] == -100
+    assert credit_row["total"] == -20 and credit_row["paid"] == -10
+    assert credit_row["balance_due"] == -10
     assert sales["totals"]["USD"]["paid"] == 0
     aging = client.get("/api/reports/aging", headers=h).json()
-    assert aging["rows"][0]["days_31_60"] == 100
-    assert aging["totals"]["USD"]["total"] == 100
+    assert aging["rows"][0]["days_31_60"] == 90
+    assert aging["totals"]["USD"]["total"] == 90
     balances = client.get("/api/reports/customer-balances", headers=h).json()
-    assert balances["totals"]["USD"]["total"] == 100
+    assert balances["totals"]["USD"]["total"] == 90
     expenses = client.get("/api/reports/expenses", headers=h).json()
     assert expenses["totals"]["USD"]["total"] == 22
     assert expenses["totals"]["EUR"]["total"] == 5.5
