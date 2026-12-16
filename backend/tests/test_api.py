@@ -226,6 +226,31 @@ def test_issued_immutable_and_credit_note_path(client, owner):
     assert cn.json()["source_document_id"] == doc["id"]
 
 
+
+def test_credit_notes_require_source_invoice_and_cannot_overcredit(client, owner):
+    h = owner["headers"]
+    invoice = make_invoice(client, h)
+    no_source = client.post("/api/documents", headers=h, json={
+        "doc_type": "credit_note",
+        "lines": [{"description": "Credit", "quantity": 1, "unit_price": 10}]})
+    assert no_source.status_code == 422
+    foreign = register(client)
+    foreign_invoice = make_invoice(client, foreign["headers"])
+    cross_tenant = client.post("/api/documents", headers=h, json={
+        "doc_type": "credit_note", "source_document_id": foreign_invoice["id"],
+        "lines": [{"description": "Credit", "quantity": 1, "unit_price": 10}]})
+    assert cross_tenant.status_code == 404
+
+    credit = client.post(f"/api/documents/{invoice['id']}/convert", headers=h,
+                         json={"target_type": "credit_note"}).json()
+    issued = client.post(f"/api/documents/{credit['id']}/issue", headers=h)
+    assert issued.status_code == 200
+    second = client.post(f"/api/documents/{invoice['id']}/convert", headers=h,
+                         json={"target_type": "credit_note"}).json()
+    over_credit = client.post(f"/api/documents/{second['id']}/issue", headers=h)
+    assert over_credit.status_code == 422
+
+
 def test_duplicate_and_convert_quotation(client, owner):
     h = owner["headers"]
     q = client.post("/api/documents", headers=h, json={
