@@ -1498,26 +1498,60 @@ function Tax() {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (settingsQ.data && !form) {
-      const s = settingsQ.data.settings || settingsQ.data;
+      const settings = settingsQ.data.settings || settingsQ.data;
       setForm({
-        enabled: s.enabled ?? s.tax_enabled ?? true,
-        default_tax_rate: s.default_tax_rate ?? s.vat_rate ?? s.tax_rate ?? 0,
-        tax_number: s.tax_number || s.tax_id || '',
-        country: s.country || 'AE',
+        country: settings.country || 'AE',
+        tax_id: settings.tax_id || '',
+        rates: Array.isArray(settings.rates) ? settings.rates : [],
+        tax_inclusive: !!settings.tax_inclusive,
+        reverse_charge: !!settings.reverse_charge,
+        required_fields: Array.isArray(settings.required_fields) ? settings.required_fields : [],
       });
     }
   }, [settingsQ.data]); // eslint-disable-line
-  const save = async (e) => {
-    e.preventDefault(); setBusy(true);
-    try { await api.put('/api/tax/settings', { ...form, default_tax_rate: Number(form.default_tax_rate) }); notify(t('saved')); complianceQ.reload(); }
-    catch (err) { notify(err.network ? t('backendDown') : err.message, true); }
-    finally { setBusy(false); }
+  const updateRate = (index, field, value) => setForm((current) => ({
+    ...current,
+    rates: current.rates.map((rate, i) => i === index
+      ? { ...rate, [field]: field === 'rate' ? value : value } : rate),
+  }));
+  const addRate = () => setForm((current) => ({
+    ...current, rates: [...current.rates, { name: '', rate: 0 }],
+  }));
+  const removeRate = (index) => setForm((current) => ({
+    ...current, rates: current.rates.filter((_, i) => i !== index),
+  }));
+  const save = async (event) => {
+    event.preventDefault();
+    const normalizedRates = form.rates.map((rate) => ({
+      name: String(rate.name || '').trim(),
+      rate: Number(rate.rate),
+    }));
+    if (normalizedRates.some((rate) => !rate.name || !Number.isFinite(rate.rate) || rate.rate < 0 || rate.rate > 100)) {
+      notify(t('invalidTaxRates'), true);
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.put('/api/tax/settings', {
+        ...form,
+        tax_id: String(form.tax_id || '').trim(),
+        rates: normalizedRates,
+        required_fields: form.required_fields,
+      });
+      notify(t('saved'));
+      settingsQ.reload();
+      complianceQ.reload();
+    } catch (error) {
+      notify(error.network ? t('backendDown') : error.message, true);
+    } finally {
+      setBusy(false);
+    }
   };
-  const comp = complianceQ.data?.status && typeof complianceQ.data.status === 'object' ? complianceQ.data.status : complianceQ.data;
-  const checks = comp && typeof comp === 'object'
-    ? Object.entries(comp).filter(([, v]) => typeof v === 'boolean' || typeof v === 'string')
-    : [];
-  const overallOk = comp?.compliant ?? comp?.is_compliant ?? comp?.ready;
+  const comp = complianceQ.data || null;
+  const missing = Array.isArray(comp?.missing) ? comp.missing : [];
+  const validationErrors = Array.isArray(comp?.validation_errors) ? comp.validation_errors : [];
+  const submissions = Array.isArray(comp?.submissions) ? comp.submissions : [];
+  const adapters = Array.isArray(comp?.adapters) ? comp.adapters : [];
   return (
     <>
       <PageHead title={t('taxTitle')} sub={t('taxSub')} />
@@ -1526,13 +1560,42 @@ function Tax() {
           <h3 style={{ marginTop: 0 }}>{t('settings')}</h3>
           {settingsQ.loading ? <Loading /> : settingsQ.error ? <ErrorState error={settingsQ.error} onRetry={settingsQ.reload} /> : form && (
             <form onSubmit={save}>
-              <Field><label className="check"><input type="checkbox" checked={!!form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />{t('taxEnabled')}</label></Field>
-              <Field label={t('vatRate')}><input type="number" min="0" step="any" value={form.default_tax_rate} onChange={(e) => setForm({ ...form, default_tax_rate: e.target.value })} /></Field>
-              <Field label={t('taxNumber')}><input value={form.tax_number} onChange={(e) => setForm({ ...form, tax_number: e.target.value })} /></Field>
               <Field label={t('country')}>
-                <select value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })}>
-                  {COUNTRIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                <select value={form.country} onChange={(event) => setForm({ ...form, country: event.target.value })}>
+                  {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
                 </select>
+              </Field>
+              <Field label={t('taxNumber')}>
+                <input maxLength={100} value={form.tax_id} onChange={(event) => setForm({ ...form, tax_id: event.target.value })} />
+              </Field>
+              <div className="row" style={{ marginBlock: 14 }}>
+                <strong>{t('taxRates')}</strong><span className="spacer" />
+                <button type="button" className="btn soft sm" onClick={addRate}>＋ {t('addTaxRate')}</button>
+              </div>
+              {form.rates.map((rate, index) => (
+                <div className="form-grid" key={index}>
+                  <Field label={t('taxRateName')}>
+                    <input maxLength={80} value={rate.name || ''} onChange={(event) => updateRate(index, 'name', event.target.value)} />
+                  </Field>
+                  <Field label={t('vatRate')}>
+                    <div className="row">
+                      <input type="number" min="0" max="100" step="0.001" value={rate.rate ?? 0} onChange={(event) => updateRate(index, 'rate', event.target.value)} />
+                      <button type="button" className="btn danger sm" aria-label={t('removeTaxRate')} onClick={() => removeRate(index)}>×</button>
+                    </div>
+                  </Field>
+                </div>
+              ))}
+              {form.rates.length === 0 && <p className="muted">{t('noTaxRates')}</p>}
+              <Field>
+                <label className="check"><input type="checkbox" checked={form.tax_inclusive} onChange={(event) => setForm({ ...form, tax_inclusive: event.target.checked })} />{t('taxInclusive')}</label>
+              </Field>
+              <Field>
+                <label className="check"><input type="checkbox" checked={form.reverse_charge} onChange={(event) => setForm({ ...form, reverse_charge: event.target.checked })} />{t('reverseCharge')}</label>
+              </Field>
+              <Field label={t('requiredTaxFields')}>
+                <input value={form.required_fields.join(', ')} onChange={(event) => setForm({
+                  ...form, required_fields: event.target.value.split(',').map((value) => value.trim()).filter(Boolean),
+                })} placeholder="company_name, company_tax_id" />
               </Field>
               <button className="btn" disabled={busy}>{busy ? t('loading') : t('save')}</button>
             </form>
@@ -1540,21 +1603,27 @@ function Tax() {
         </div>
         <div className="card">
           <div className="row"><h3 style={{ margin: 0 }}>{t('complianceStatus')}</h3><span className="spacer" />
-            {typeof overallOk === 'boolean' && <span className={`badge ${overallOk ? 'ok' : 'bad'}`}>{overallOk ? t('compliant') : t('notCompliant')}</span>}</div>
-          {complianceQ.loading ? <Loading /> : complianceQ.error ? <ErrorState error={complianceQ.error} onRetry={complianceQ.reload} />
-            : checks.length === 0 ? <Empty /> : (
-              <div style={{ display: 'grid', gap: 12, marginBlockStart: 18 }}>
-                {checks.map(([k, v]) => (
-                  <div className="row" key={k}>
-                    <span>{k === 'ubl' || k.includes('ubl') ? t('ublReady') : k.includes('einvoic') || k.includes('e_invoic') ? t('eInvoicingReady') : k.replace(/_/g, ' ')}</span>
-                    <span className="spacer" />
-                    {typeof v === 'boolean'
-                      ? <span className={`badge ${v ? 'ok' : 'bad'}`}>{v ? t('compliant') : t('notCompliant')}</span>
-                      : <StatusBadge status={v} />}
-                  </div>
-                ))}
+            {typeof comp?.completeness === 'number' && <span className={`badge ${comp.completeness === 100 ? 'ok' : 'bad'}`}>{comp.completeness}%</span>}
+          </div>
+          {complianceQ.loading ? <Loading /> : complianceQ.error ? <ErrorState error={complianceQ.error} onRetry={complianceQ.reload} /> : !comp ? <Empty /> : (
+            <div style={{ display: 'grid', gap: 14, marginBlockStart: 18 }}>
+              <div><strong>{t('missingComplianceFields')}</strong>
+                {missing.length ? <ul>{missing.map((field) => <li key={field}>{field.replace(/_/g, ' ')}</li>)}</ul> : <p className="muted">{t('noMissingFields')}</p>}
               </div>
-            )}
+              <div><strong>{t('documentValidation')}</strong>
+                {validationErrors.length ? validationErrors.map((item, index) => (
+                  <div className="row" key={index}><span>{item.number || `#${item.document_id}`}</span><span className="spacer" /><span className="muted">{item.error}</span></div>
+                )) : <p className="muted">{t('noValidationErrors')}</p>}
+              </div>
+              {adapters.map((adapter) => (
+                <div key={adapter.name}><strong>{adapter.name}</strong><p className="muted">{adapter.detail}</p></div>
+              ))}
+              {comp.note && <p className="muted">{comp.note}</p>}
+              {submissions.length > 0 && <div><strong>{t('submissions')}</strong>
+                {submissions.map((item) => <div className="row" key={item.id}><span>{item.adapter} · #{item.document_id}</span><span className="spacer" /><StatusBadge status={item.status} /></div>)}
+              </div>}
+            </div>
+          )}
         </div>
       </div>
     </>
