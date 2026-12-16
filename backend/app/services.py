@@ -192,7 +192,7 @@ def document_pdf(company, doc):
             "unit_price": "Unit price", "tax_rate": "Tax rate", "line_total": "Line total",
             "subtotal": "Subtotal", "discount": "Discount", "tax": "Tax",
             "shipping": "Shipping", "total": "Total", "paid": "Paid",
-            "balance": "Balance due", "notes": "Notes", "draft": "Draft",
+            "balance": "Balance due", "refunded": "Refunded", "notes": "Notes", "draft": "Draft",
         },
         "ar": {
             "invoice": "فاتورة", "credit_note": "إشعار دائن", "company": "الشركة",
@@ -202,7 +202,7 @@ def document_pdf(company, doc):
             "unit_price": "سعر الوحدة", "tax_rate": "نسبة الضريبة", "line_total": "إجمالي السطر",
             "subtotal": "المجموع الفرعي", "discount": "الخصم", "tax": "الضريبة",
             "shipping": "الشحن", "total": "الإجمالي", "paid": "المدفوع",
-            "balance": "الرصيد المستحق", "notes": "ملاحظات", "draft": "مسودة",
+            "balance": "الرصيد المستحق", "refunded": "المبلغ المسترد", "notes": "ملاحظات", "draft": "مسودة",
         },
         "fr": {
             "invoice": "Facture", "credit_note": "Avoir", "company": "Entreprise",
@@ -212,7 +212,7 @@ def document_pdf(company, doc):
             "unit_price": "Prix unitaire", "tax_rate": "Taux de taxe", "line_total": "Total ligne",
             "subtotal": "Sous-total", "discount": "Remise", "tax": "Taxe",
             "shipping": "Livraison", "total": "Total", "paid": "Payé",
-            "balance": "Solde dû", "notes": "Notes", "draft": "Brouillon",
+            "balance": "Solde dû", "refunded": "Remboursé", "notes": "Notes", "draft": "Brouillon",
         },
     }
     language = (doc.language or company.language or "en").lower()
@@ -320,13 +320,14 @@ def document_pdf(company, doc):
     story.extend([lines_table, Spacer(1, 14)])
 
     discount = money(D(doc.subtotal) * D(doc.discount_percent) / Decimal("100"))
+    paid_label = words["refunded"] if doc.doc_type == "credit_note" else words["paid"]
     totals = [
         [para(words["subtotal"], base), para(f"{money(doc.subtotal):.2f} {doc.currency}", base)],
         [para(words["discount"], base), para(f"-{discount:.2f} {doc.currency}", base)],
         [para(words["tax"], base), para(f"{money(doc.tax_total):.2f} {doc.currency}", base)],
         [para(words["shipping"], base), para(f"{money(doc.shipping):.2f} {doc.currency}", base)],
         [para(words["total"], bold), para(f"{money(doc.total):.2f} {doc.currency}", bold)],
-        [para(words["paid"], base), para(f"{money(doc.paid_amount):.2f} {doc.currency}", base)],
+        [para(paid_label, base), para(f"{money(doc.paid_amount):.2f} {doc.currency}", base)],
         [para(words["balance"], bold),
          para(f"{money(D(doc.total) - D(doc.paid_amount)):.2f} {doc.currency}", bold)],
     ]
