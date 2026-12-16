@@ -1976,7 +1976,10 @@ export default function App() {
       case 'audit': inner = <Audit />; break;
       default: inner = <Dashboard />;
     }
-    view = <Shell route={page}>{inner}</Shell>;
+    const brandColor = me?.company?.brand_color || '#5b5bd6';
+    view = <div style={{ '--brand': brandColor, '--grad': `linear-gradient(120deg, ${brandColor}, ${brandColor} 45%, var(--brand2))` }}>
+      <Shell route={page}>{inner}</Shell>
+    </div>;
   } else view = <Landing />;
 
   return (
