@@ -99,7 +99,10 @@ class CatalogItem(Base):
 
 class Document(Base):
     __tablename__ = "documents"
-    __table_args__ = (UniqueConstraint("company_id", "number", name="uq_company_number"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", "number", name="uq_company_number"),
+        UniqueConstraint("recurring_id", "recurring_period", name="uq_document_recurring_period"),
+    )
     id = Column(Integer, primary_key=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
     doc_type = Column(String(30), default="invoice", index=True)
@@ -108,6 +111,7 @@ class Document(Base):
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True)
     source_document_id = Column(Integer, ForeignKey("documents.id"), nullable=True)
     recurring_id = Column(Integer, nullable=True)
+    recurring_period = Column(Date, nullable=True)
     issue_date = Column(Date, default=date.today)
     due_date = Column(Date, nullable=True)
     currency = Column(String(10), default="USD")
