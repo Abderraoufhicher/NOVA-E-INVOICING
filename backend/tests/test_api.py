@@ -847,7 +847,7 @@ def test_reports_and_csv(client, owner):
     assert tax["totals"]["USD"]["net_tax"] == 8
     csv_r = client.get("/api/reports/sales", headers=h, params={"format": "csv"})
     assert "text/csv" in csv_r.headers["content-type"] and doc["number"] in csv_r.text
-    assert csv_r.text.startswith("\\ufeff")
+    assert csv_r.text.startswith("\ufeff")
     assert "'=HYPERLINK" in csv_r.text
     assert client.get("/api/reports/nope", headers=h).status_code == 404
     assert client.get("/api/reports/sales", headers=h,
