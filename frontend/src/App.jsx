@@ -765,10 +765,10 @@ function DocumentEditor({ id }) {
               <button className="btn soft block" disabled={busy || isNew} onClick={() => action('issue')}>✔ {t('issue')}</button>
               <button className="btn soft block" disabled={busy || isNew} onClick={() => action('send')}>✉ {t('send')}</button>
               <button className="btn soft block" disabled={busy || isNew} onClick={() => action('remind')}>⏰ {t('remind')}</button>
-              {doc.doc_type === 'credit_note' ? (
+              {doc.doc_type === 'credit_note' && doc.customer_id && !doc.supplier_id ? (
                 <button className="btn ghost block" disabled={busy || isNew || !['issued', 'partially_refunded'].includes(doc.status) || Number(doc.balance_due) <= 0}
                   onClick={() => setPayOpen(true)}>↩ {t('refundCreditNote')}</button>
-              ) : ['invoice', 'debit_note'].includes(doc.doc_type) ? (
+              ) : ['invoice', 'debit_note'].includes(doc.doc_type) && (!doc.supplier_id || doc.customer_id) ? (
                 <button className="btn ghost block" disabled={busy || isNew || ['draft', 'cancelled'].includes(doc.status) || Number(doc.balance_due) <= 0}
                   onClick={() => setPayOpen(true)}>💳 {t('recordPayment')}</button>
               ) : null}
