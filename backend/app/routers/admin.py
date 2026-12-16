@@ -18,7 +18,7 @@ from .auth import auth_response
 
 router = APIRouter(tags=["admin"])
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-ISSUED = ["issued", "sent", "partially_paid", "paid"]
+ISSUED = ["issued", "sent", "partially_paid", "paid", "partially_refunded", "refunded"]
 
 
 # ---------------- Team ----------------
