@@ -119,6 +119,13 @@ def build_document(db, user, body, source=None):
     if doc_type == "invoice":
         check_limit(db, company, "invoices_month")
     validate_parties(db, user.company_id, body)
+    currency = str(body.get("currency") or company.currency or "USD").upper()
+    if len(currency) != 3 or not currency.isalpha():
+        raise HTTPException(422, "currency must be a three-letter ISO currency code")
+    language = str(body.get("language") or company.language or "en").lower()
+    if language not in {"en", "ar", "fr"}:
+        raise HTTPException(422, "language must be en, ar, or fr")
+    body["currency"], body["language"] = currency, language
     source_document_id = source.id if source else body.get("source_document_id")
     if source_document_id:
         try:
@@ -127,8 +134,8 @@ def build_document(db, user, body, source=None):
             raise HTTPException(422, "source_document_id must be an integer")
         get_tenant(db, Document, source_document_id, user.company_id)
     doc = Document(company_id=user.company_id, doc_type=doc_type, status="draft",
-                   currency=body.get("currency") or company.currency,
-                   language=body.get("language") or company.language,
+                   currency=currency,
+                   language=language,
                    public_token=new_token(),
                    source_document_id=source_document_id)
     apply_fields(doc, body, DOC_FIELDS, decimal_fields=("discount_percent", "shipping"),
