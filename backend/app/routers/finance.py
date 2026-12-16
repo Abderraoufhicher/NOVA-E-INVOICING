@@ -11,7 +11,7 @@ from ..models import (Company, Customer, Document, Payment, Purchase, Recurring,
                       ReminderLog, ReminderSettings, Supplier, User)
 from ..serializers import document_out, payment_out, purchase_out
 from ..services import D, add_interval, audit, money, refresh_payment_status, send_email
-from .documents import build_document, issue_document
+from .documents import build_document, issue_document, set_lines, validate_parties
 
 router = APIRouter(tags=["finance"])
 PURCHASE_FIELDS = ["supplier_id", "number", "date", "due_date", "amount", "tax_amount",
@@ -313,6 +313,36 @@ RECURRING_FIELDS = ["customer_id", "name", "doc_type", "interval", "next_date", 
                     "shipping", "notes", "due_days"]
 
 
+def validate_recurring_payload(db, user, body):
+    if body.get("interval", "monthly") not in ("weekly", "monthly", "quarterly", "annual"):
+        raise HTTPException(422, "interval must be weekly|monthly|quarterly|annual")
+    if body.get("doc_type", "invoice") not in DOC_TYPES:
+        raise HTTPException(422, f"doc_type must be one of {DOC_TYPES}")
+    for field in ("active", "auto_issue"):
+        if field in body and not isinstance(body[field], bool):
+            raise HTTPException(422, f"{field} must be a boolean")
+    due_days = body.get("due_days", 30)
+    if isinstance(due_days, bool):
+        raise HTTPException(422, "due_days must be an integer between 0 and 3650")
+    try:
+        due_days = int(due_days)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "due_days must be an integer between 0 and 3650")
+    if due_days < 0 or due_days > 3650:
+        raise HTTPException(422, "due_days must be an integer between 0 and 3650")
+    if "next_date" in body and body["next_date"] not in (None, ""):
+        parse_date(body["next_date"])
+    validate_parties(db, user.company_id, body)
+    lines = body.get("lines")
+    if not isinstance(lines, list) or not lines:
+        raise HTTPException(422, "A recurring schedule must contain at least one invoice line")
+    probe = Document(company_id=user.company_id)
+    probe.discount_percent = body.get("discount_percent", 0)
+    probe.shipping = body.get("shipping", 0)
+    set_lines(db, probe, lines)
+    return due_days
+
+
 def recurring_out(r):
     return {"id": r.id, "company_id": r.company_id, "customer_id": r.customer_id,
             "name": r.name, "doc_type": r.doc_type, "interval": r.interval,
@@ -335,10 +365,8 @@ def list_recurring(user: User = Depends(current_user), db: Session = Depends(get
 async def create_recurring(request: Request, user: User = Depends(require_write),
                            db: Session = Depends(get_db)):
     body = await request.json()
-    if body.get("interval", "monthly") not in ("weekly", "monthly", "quarterly", "annual"):
-        raise HTTPException(422, "interval must be weekly|monthly|quarterly|annual")
-    if body.get("customer_id"):
-        get_tenant(db, Customer, body["customer_id"], user.company_id)
+    due_days = validate_recurring_payload(db, user, body)
+    body["due_days"] = due_days
     r = Recurring(company_id=user.company_id,
                   currency=body.get("currency") or db.get(Company, user.company_id).currency)
     apply_fields(r, body, RECURRING_FIELDS, decimal_fields=("discount_percent", "shipping"),
@@ -361,8 +389,12 @@ async def patch_recurring(rid: int, request: Request, user: User = Depends(requi
                           db: Session = Depends(get_db)):
     r = get_tenant(db, Recurring, rid, user.company_id)
     body = await request.json()
-    if body.get("customer_id"):
-        get_tenant(db, Customer, body["customer_id"], user.company_id)
+    candidate = {field: getattr(r, field) for field in RECURRING_FIELDS}
+    candidate.update(body)
+    candidate["lines"] = candidate.get("lines") or []
+    candidate["discount_percent"] = candidate.get("discount_percent") or 0
+    candidate["shipping"] = candidate.get("shipping") or 0
+    candidate["due_days"] = validate_recurring_payload(db, user, candidate)
     apply_fields(r, body, RECURRING_FIELDS, decimal_fields=("discount_percent", "shipping"),
                  date_fields=("next_date",))
     db.commit(); db.refresh(r)
