@@ -879,6 +879,9 @@ function CrudPage({ title, sub, endpoint, fields, columns, extraActions, createL
     if (c.render) return c.render(r);
     if (v === null || v === undefined || v === '') return '—';
     if (c.money) return <span className="num">{fmtMoney(locale, v, r.currency || c.currency)}</span>;
+    if (c.multiCurrency) return <span>{Object.entries(v || {})
+      .map(([currency, balance]) => `${currency}: ${fmtMoney(locale, balance.outstanding, currency)}`)
+      .join(' · ') || '—'}</span>;
     if (c.date) return <span className="num">{fmtDate(locale, v)}</span>;
     if (c.status) return <StatusBadge status={v} />;
     if (typeof v === 'boolean') return v ? t('yes') : t('no');
@@ -1051,6 +1054,9 @@ const partyFields = [
 const partyColumns = [
   { key: 'name', label: 'nameField' }, { key: 'email', label: 'email' }, { key: 'phone', label: 'phone' },
   { key: 'tax_id', label: 'taxId' }, { key: 'city', label: 'city' }, { key: 'country', label: 'country' },
+  { key: 'balance', label: 'outstanding', money: true },
+  { key: 'overdue', label: 'overdue', money: true },
+  { key: 'balances_by_currency', label: 'balancesByCurrency', multiCurrency: true },
 ];
 
 function Customers() {
