@@ -227,6 +227,20 @@ def test_duplicate_and_convert_quotation(client, owner):
 
 
 
+
+def test_payment_list_includes_document_and_customer_context(client, owner):
+    h = owner["headers"]
+    customer = make_customer(client, h, name="Payment customer")
+    invoice = make_invoice(client, h, customer["id"])
+    payment = client.post("/api/payments", headers=h, json={
+        "document_id": invoice["id"], "amount": 25, "method": "bank_transfer"})
+    assert payment.status_code == 201
+    rows = client.get("/api/payments", headers=h).json()
+    row = next(item for item in rows if item["id"] == payment.json()["id"])
+    assert row["document_number"] == invoice["number"]
+    assert row["customer_name"] == "Payment customer"
+
+
 def test_purchase_validation_and_paid_record_protection(client, owner):
     h = owner["headers"]
     foreign = register(client)
