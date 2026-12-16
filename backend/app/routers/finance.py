@@ -222,6 +222,8 @@ async def create_payment(request: Request, user: User = Depends(require_write),
         raise HTTPException(404, "Not found")
     if doc.status in ("draft", "cancelled"):
         raise HTTPException(409, f"Cannot pay a {doc.status} document; issue it first")
+    if doc.doc_type == "credit_note":
+        raise HTTPException(409, "Credit notes must be refunded, not paid by the customer")
     try:
         amount = D(body.get("amount"))
     except (InvalidOperation, ValueError, TypeError):
