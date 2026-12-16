@@ -627,7 +627,10 @@ function DocumentEditor({ id }) {
   const [payOpen, setPayOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
   const customersQ = useFetch('/api/customers');
+  const taxSettingsQ = useFetch('/api/tax/settings');
   const customers = asArray(customersQ.data);
+  const taxRates = Array.isArray(taxSettingsQ.data?.rates) ? taxSettingsQ.data.rates : [];
+  const taxSettings = taxSettingsQ.data || {};
   const company = me?.company || {};
 
   useEffect(() => {
@@ -636,7 +639,8 @@ function DocumentEditor({ id }) {
       const due = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
       setDoc({
         doc_type: params.get('type') || 'invoice', customer_id: '', issue_date: today, due_date: due,
-        currency: company.currency || 'USD', language: locale, status: 'draft', notes: '', lines: [blankLine()],
+        currency: company.currency || 'USD', language: locale, status: 'draft', notes: '',
+        discount_percent: 0, shipping: 0, lines: [blankLine()],
       });
       return;
     }
@@ -649,7 +653,12 @@ function DocumentEditor({ id }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  const totals = useMemo(() => computeTotals(doc?.lines || []), [doc?.lines]);
+  const totals = useMemo(() => computeTotals(doc?.lines || [], {
+    discountPercent: doc?.discount_percent,
+    shipping: doc?.shipping,
+    taxInclusive: taxSettings.tax_inclusive,
+    reverseCharge: taxSettings.reverse_charge,
+  }), [doc?.lines, doc?.discount_percent, doc?.shipping, taxSettingsQ.data]);
   if (loading) return <Loading />;
   if (error) return <div className="card"><ErrorState error={error} onRetry={() => window.location.reload()} /></div>;
   if (!doc) return <Loading />;
@@ -661,6 +670,7 @@ function DocumentEditor({ id }) {
     customer_id: doc.customer_id ? Number(doc.customer_id) || doc.customer_id : null,
     issue_date: doc.issue_date || null, due_date: doc.due_date || null,
     currency: doc.currency, language: doc.language, notes: doc.notes || '',
+    discount_percent: Number(doc.discount_percent) || 0, shipping: Number(doc.shipping) || 0,
     lines: totals.lines.map((l) => ({
       description: l.description, quantity: Number(l.quantity) || 0, unit_price: Number(l.unit_price) || 0,
       tax_rate: Number(l.tax_rate) || 0, discount_percent: Number(l.discount_percent) || 0, line_total: l.line_total,
@@ -724,11 +734,16 @@ function DocumentEditor({ id }) {
                 <option value="ar">العربية</option><option value="en">English</option><option value="fr">Français</option>
               </select>
             </Field>
+            <Field label={t('discount')}><input type="number" min="0" max="100" step="0.001" value={doc.discount_percent ?? 0} onChange={(e) => set('discount_percent', e.target.value)} /></Field>
+            <Field label={t('shipping')}><input type="number" min="0" step="0.01" value={doc.shipping ?? 0} onChange={(e) => set('shipping', e.target.value)} /></Field>
           </div>
           {!isNew && <div className="row" style={{ marginBlockEnd: 14 }}><span className="muted small">{t('status')}</span><StatusBadge status={doc.status} />
             <span className="muted small">{t(doc.doc_type === 'credit_note' ? 'refundedAmount' : 'paidAmount')}: <b className="num">{fmtMoney(locale, doc.paid_amount, doc.currency)}</b></span>
             <span className="muted small">{t('balance')}: <b className="num">{fmtMoney(locale, doc.balance_due, doc.currency)}</b></span></div>}
 
+          {taxRates.length > 0 && <datalist id="configured-tax-rates">
+            {taxRates.map((rate, index) => <option key={index} value={rate.rate}>{rate.name}</option>)}
+          </datalist>}
           <div className="table-wrap"><table>
             <thead><tr><th>{t('description')}</th><th>{t('quantity')}</th><th>{t('unitPrice')}</th><th>{t('discount')}</th><th>{t('taxRate')}</th><th>{t('lineTotal')}</th><th /></tr></thead>
             <tbody>
@@ -738,7 +753,7 @@ function DocumentEditor({ id }) {
                   <td><input className="line-input" type="number" min="0" step="any" value={l.quantity} onChange={(e) => setLine(i, 'quantity', e.target.value)} /></td>
                   <td><input className="line-input" type="number" min="0" step="any" value={l.unit_price} onChange={(e) => setLine(i, 'unit_price', e.target.value)} /></td>
                   <td><input className="line-input" type="number" min="0" max="100" step="any" value={l.discount_percent} onChange={(e) => setLine(i, 'discount_percent', e.target.value)} /></td>
-                  <td><input className="line-input" type="number" min="0" step="any" value={l.tax_rate} onChange={(e) => setLine(i, 'tax_rate', e.target.value)} /></td>
+                  <td><input className="line-input" type="number" min="0" max="100" step="0.001" list={taxRates.length ? 'configured-tax-rates' : undefined} value={l.tax_rate} onChange={(e) => setLine(i, 'tax_rate', e.target.value)} /></td>
                   <td className="num"><b>{fmtMoney(locale, totals.lines[i]?.line_total, doc.currency)}</b></td>
                   <td><button className="btn danger sm" aria-label={t('removeLine')} disabled={doc.lines.length === 1}
                     onClick={() => setDoc((d) => ({ ...d, lines: d.lines.filter((_, j) => j !== i) }))}>✕</button></td>
