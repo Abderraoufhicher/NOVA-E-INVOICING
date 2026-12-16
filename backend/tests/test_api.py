@@ -281,13 +281,24 @@ def test_purchase_validation_and_paid_record_protection(client, owner):
             json={"amount": invalid_amount})
         assert invalid_payment.status_code == 422
     paid = client.post(f"/api/purchases/{created['id']}/pay", headers=h,
-                       json={"amount": 20})
+                       json={"amount": 20, "method": "bank_transfer", "reference": "BANK-001"})
     assert paid.status_code == 200 and paid.json()["balance_due"] == 90
+    payment = paid.json()["payment"]
+    assert payment["method"] == "bank_transfer" and payment["reference"] == "BANK-001"
+    history = client.get(f"/api/purchases/{created['id']}/payments", headers=h).json()
+    assert len(history) == 1 and history[0]["id"] == payment["id"]
     assert client.patch(f"/api/purchases/{created['id']}", headers=h,
                         json={"amount": 80}).status_code == 409
     note = client.patch(f"/api/purchases/{created['id']}", headers=h,
                         json={"notes": "Payment receipt attached"})
     assert note.status_code == 200 and note.json()["notes"] == "Payment receipt attached"
+    refund = client.post(
+        f"/api/purchases/{created['id']}/payments/{payment['id']}/refund", headers=h)
+    assert refund.status_code == 200 and refund.json()["status"] == "unpaid"
+    assert refund.json()["balance_due"] == 110
+    assert client.post(
+        f"/api/purchases/{created['id']}/payments/{payment['id']}/refund",
+        headers=h).status_code == 409
     assert client.delete(f"/api/purchases/{created['id']}", headers=h).status_code == 409
 
 
