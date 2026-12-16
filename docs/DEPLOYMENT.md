@@ -1,3 +1,29 @@
 # Deployment
-Env: DATABASE_URL (PostgreSQL), SECRET_KEY, BASE_DOMAIN (workspace subdomains {slug}.BASE_DOMAIN), CORS_ORIGINS, SMTP_* (optional), PLATFORM_ADMIN_EMAILS. See backend/.env.example, frontend/.env.example.
-Wildcard DNS: *.BASE_DOMAIN -> app host; wildcard TLS cert required. Migrations never auto-run at startup; run `alembic upgrade head` explicitly with backup. Email: configure SMTP + SPF/DKIM/DMARC for sender domain; branded sender identities are configuration, not hosted mailboxes. Payments: implement provider adapter with keys + webhooks; sandbox never charges. Backups: pg_dump scheduled + restore test.
+
+## Required environment
+Set these values through the deployment platform's secret manager (never commit real values):
+- `APP_ENV=production`
+- `DATABASE_URL=postgresql+psycopg://...` (Psycopg 3 driver)
+- `JWT_SECRET`: unique cryptographically random value of at least 32 characters
+- `JWT_EXPIRE_MINUTES`: 5–1440 (default 30 minutes)
+- `CORS_ORIGINS`: comma-separated exact browser origins; wildcard is rejected in production
+- `BASE_DOMAIN`: parent domain used for workspace subdomains
+- `VITE_API_BASE_URL`: public API origin baked into the frontend image at build time
+- PostgreSQL credentials and optional `SMTP_*` settings
+
+For local Docker Compose, copy the root `.env.example` to `.env`, replace all example secrets, and set the correct public API and frontend origins. Compose refuses to start when required secrets or URLs are missing. The database and API have health checks; the API waits for PostgreSQL readiness.
+
+## Database migrations
+Migrations are deliberately not run automatically during application startup. Back up the database, then run `alembic upgrade head` from the backend container as a controlled release step. Verify the migration revision and application health before routing traffic.
+
+## Networking and TLS
+Expose the frontend and API behind HTTPS. Configure DNS and certificates for the app domain and wildcard workspace subdomains. Ensure `CORS_ORIGINS` contains only trusted frontend origins, including scheme and port where applicable.
+
+## Email and payments
+Configure SMTP with a verified sender domain and SPF/DKIM/DMARC. Without SMTP, password reset and reminder emails cannot be delivered. Payment integrations must use provider-issued credentials, verified webhook signatures, idempotent webhook processing, and separate sandbox/live environments.
+
+## Operations
+Use managed PostgreSQL or durable encrypted storage, automated backups, periodic restore drills, monitoring, alerting, log retention, and a documented rollback plan. Do not treat a successful container health check as proof that migrations, email, payment providers, or external e-invoicing authority integrations are operational.
+
+## Compliance boundary
+The application generates UBL 2.1 XML; it does not claim government submission, clearance, or certification. Country-specific compliance must be implemented and validated against the applicable authority before making such claims.
