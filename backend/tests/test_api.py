@@ -243,6 +243,12 @@ def test_supplier_invoice_ubl_party_orientation_and_payment_boundary(client, own
     h = owner["headers"]
     supplier = client.post("/api/suppliers", headers=h, json={
         "name": "Northwind Supplies", "tax_id": "SUP-001", "address": "Warehouse Road"}).json()
+    customer = make_customer(client, h, name="Ambiguous customer")
+    ambiguous = client.post("/api/documents", headers=h, json={
+        "doc_type": "invoice", "supplier_id": supplier["id"],
+        "customer_id": customer["id"],
+        "lines": [{"description": "x", "quantity": 1, "unit_price": 1}]})
+    assert ambiguous.status_code == 422
     invoice = client.post("/api/documents", headers=h, json={
         "doc_type": "invoice", "supplier_id": supplier["id"],
         "lines": [{"description": "Materials", "quantity": 1, "unit_price": 100, "tax_rate": 5}]})
