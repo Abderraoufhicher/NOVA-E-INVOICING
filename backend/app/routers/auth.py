@@ -69,7 +69,8 @@ async def register(request: Request, db: Session = Depends(get_db)):
     user = User(company_id=company.id, email=email, password_hash=hash_password(password),
                 name=body.get("name", ""), role="owner")
     db.add(user)
-    db.add(ReminderSettings(company_id=company.id, enabled=False, offsets_days=[-3, 0, 7, 14],\n                               max_reminders=3,
+    db.add(ReminderSettings(company_id=company.id, enabled=False, offsets_days=[-3, 0, 7, 14],
+                            max_reminders=3,
                             channel="email",
                             templates={"ar": "تذكير: الفاتورة {number} بمبلغ {amount} تستحق في {due_date}",
                                        "en": "Reminder: invoice {number} for {amount} is due on {due_date}",
