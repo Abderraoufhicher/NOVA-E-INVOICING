@@ -231,16 +231,22 @@ async def create_payment(request: Request, user: User = Depends(require_write),
     balance = D(doc.total) - D(doc.paid_amount)
     if amount > balance:
         raise HTTPException(422, f"Payment {amount} exceeds balance due {money(balance)}")
+    method = str(body.get("method") or "bank_transfer")
+    if method not in {"cash", "bank_transfer", "card", "other"}:
+        raise HTTPException(422, "method must be cash|bank_transfer|card|other")
+    reference = str(body.get("reference") or "")
+    if len(reference) > 255:
+        raise HTTPException(422, "reference must be 255 characters or fewer")
     payment = Payment(company_id=user.company_id, document_id=doc.id, amount=money(amount),
-                      method=body.get("method", "bank_transfer"),
-                      date=parse_date(body.get("date"), date.today()),
-                      reference=body.get("reference", ""), notes=body.get("notes", ""))
+                      method=method, date=parse_date(body.get("date"), date.today()),
+                      reference=reference, notes=str(body.get("notes") or ""))
     db.add(payment)
+    db.flush()
     doc.paid_amount = money(D(doc.paid_amount) + amount)
     refresh_payment_status(doc)
     # Honest sandbox gateway record; manual payments are recorded, not charged.
     gateway = PaymentAdapter().charge(str(amount), doc.currency, payment.reference)
-    audit(db, user.company_id, user.id, "payment.create", "payments", None,
+    audit(db, user.company_id, user.id, "payment.create", "payments", payment.id,
           f"doc {doc.id} amount {amount} gateway={gateway['status']}")
     db.commit(); db.refresh(payment); db.refresh(doc)
     return {**payment_out(payment), "document": document_out(doc, include_lines=False)}
