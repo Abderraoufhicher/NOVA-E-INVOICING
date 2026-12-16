@@ -62,6 +62,8 @@ async def patch_company(request: Request, user: User = Depends(require_roles("ow
         raise HTTPException(422, "Company email is invalid")
     if body.get("website") and not re.match(r"^https?://[^\s/$.?#].[^\s]*$", body["website"], re.I):
         raise HTTPException(422, "Website must be a valid http or https URL")
+    if body.get("logo_url") and not re.match(r"^https?://[^\s/$.?#].[^\s]*$", body["logo_url"], re.I):
+        raise HTTPException(422, "logo_url must be a valid http or https URL")
     if body.get("brand_color") and not re.fullmatch(r"#[0-9a-fA-F]{6}", body["brand_color"]):
         raise HTTPException(422, "brand_color must be a six-digit hexadecimal color")
     if body.get("currency") and not re.fullmatch(r"[A-Za-z]{3}", body["currency"]):
