@@ -469,8 +469,8 @@ RECURRING_FIELDS = ["customer_id", "name", "doc_type", "interval", "next_date", 
 def validate_recurring_payload(db, user, body):
     if body.get("interval", "monthly") not in ("weekly", "monthly", "quarterly", "annual"):
         raise HTTPException(422, "interval must be weekly|monthly|quarterly|annual")
-    if body.get("doc_type", "invoice") not in DOC_TYPES:
-        raise HTTPException(422, f"doc_type must be one of {DOC_TYPES}")
+    if body.get("doc_type", "invoice") != "invoice":
+        raise HTTPException(422, "Recurring schedules can only generate invoices")
     for field in ("active", "auto_issue"):
         if field in body and not isinstance(body[field], bool):
             raise HTTPException(422, f"{field} must be a boolean")
