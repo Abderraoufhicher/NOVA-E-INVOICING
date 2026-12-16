@@ -856,6 +856,16 @@ def test_tax_compliance_status(client, owner):
     assert status["completeness"] < 100 and "company_tax_id" in status["missing"]
     assert status["submissions"] == []
     assert status["adapters"][0]["submits_to_government"] is False
+    invalid_settings = [
+        {"rates": "VAT"},
+        {"rates": [{"name": "VAT", "rate": 101}]},
+        {"rates": [{"name": "VAT", "rate": "NaN"}]},
+        {"rates": [{"name": "VAT", "rate": 5}, {"name": "vat", "rate": 7}]},
+        {"required_fields": [""]},
+        {"tax_inclusive": "false"},
+    ]
+    for payload in invalid_settings:
+        assert client.put("/api/tax/settings", headers=h, json=payload).status_code == 422
     client.patch("/api/company", headers=h,
                  json={"tax_id": "T1", "address": "Street", "country": "AE"})
     client.put("/api/tax/settings", headers=h,
