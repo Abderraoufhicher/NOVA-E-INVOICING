@@ -328,11 +328,21 @@ def analytics(request: Request, user: User = Depends(current_user), db: Session 
 
 # ---------------- Reports ----------------
 def csv_response(name, rows):
-    buf = io.StringIO()
+    buf = io.StringIO(newline="")
     if rows:
         writer = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
-        writer.writeheader(); writer.writerows(rows)
-    return Response(content=buf.getvalue(), media_type="text/csv",
+        writer.writeheader()
+        safe_rows = []
+        for row in rows:
+            safe = {}
+            for key, value in row.items():
+                if isinstance(value, str) and re.match(r"^\\s*[=+@-]", value):
+                    value = "'" + value
+                safe[key] = value
+            safe_rows.append(safe)
+        writer.writerows(safe_rows)
+    # UTF-8 BOM keeps Arabic/French text readable in spreadsheet applications.
+    return Response(content="\\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
 
 
