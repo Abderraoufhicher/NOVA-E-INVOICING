@@ -23,19 +23,23 @@ def user_out(u):
 
 
 def _balance(db, company_id, customer_id=None, supplier_id=None):
-    q = db.query(Document).filter(Document.company_id == company_id,
-                                  Document.status.in_(["issued", "sent", "partially_paid"]))
+    q = db.query(Document).filter(
+        Document.company_id == company_id,
+        Document.doc_type.in_(["invoice", "credit_note", "debit_note"]),
+        Document.status.in_(["issued", "sent", "partially_paid"]),
+    )
     if customer_id:
         q = q.filter(Document.customer_id == customer_id)
     if supplier_id:
         q = q.filter(Document.supplier_id == supplier_id)
     outstanding = overdue = D(0)
-    for d in q.all():
-        bal = D(d.total) - D(d.paid_amount)
-        if bal > 0:
-            outstanding += bal
-            if d.due_date and d.due_date < date.today():
-                overdue += bal
+    for document in q.all():
+        balance = D(document.total) - D(document.paid_amount)
+        if document.doc_type == "credit_note":
+            balance = -balance
+        outstanding += balance
+        if balance > 0 and document.due_date and document.due_date < date.today():
+            overdue += balance
     return num(outstanding), num(overdue)
 
 
