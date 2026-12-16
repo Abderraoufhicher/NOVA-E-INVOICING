@@ -345,7 +345,11 @@ def report(report: str, request: Request, user: User = Depends(current_user),
         raise HTTPException(403, "Sales role has no access to purchases")
     params = request.query_params
     date_from, date_to = parse_date(params.get("from")), parse_date(params.get("to"))
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(422, "Report start date must be on or before end date")
     fmt = params.get("format", "json")
+    if fmt not in {"json", "csv"}:
+        raise HTTPException(422, "format must be json or csv")
     cid = user.company_id
     rows, totals = [], {}
 
