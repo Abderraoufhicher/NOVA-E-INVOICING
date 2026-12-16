@@ -342,6 +342,8 @@ def test_credit_notes_require_source_invoice_and_cannot_overcredit(client, owner
                          json={"target_type": "credit_note"}).json()
     issued = client.post(f"/api/documents/{credit['id']}/issue", headers=h)
     assert issued.status_code == 200
+    assert client.patch(f"/api/documents/{invoice['id']}", headers=h,
+                        json={"status": "cancelled"}).status_code == 409
     assert client.post(f"/api/credit-notes/{credit['id']}/refund", headers=h,
                        json={"amount": 1}).status_code == 409  # No source invoice payment was received.
     second = client.post(f"/api/documents/{invoice['id']}/convert", headers=h,
