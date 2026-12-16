@@ -1,6 +1,6 @@
 from datetime import date
 from .config import PLATFORM_ADMIN_EMAILS
-from .models import Document
+from .models import Company, Document, Purchase
 from .services import D, effective_status, num
 
 
@@ -22,49 +22,94 @@ def user_out(u):
             "created_at": u.created_at.isoformat() if u.created_at else None}
 
 
-def _balance(db, company_id, customer_id=None, supplier_id=None):
-    q = db.query(Document).filter(
-        Document.company_id == company_id,
-        Document.doc_type.in_(["invoice", "credit_note", "debit_note"]),
-        Document.status.in_(["issued", "sent", "partially_paid", "partially_refunded", "refunded"]),
-    )
+def _balances_by_currency(db, company_id, customer_id=None, supplier_id=None):
+    balances = {}
+
+    def bucket(currency):
+        return balances.setdefault(currency or "USD", {"outstanding": D(0), "overdue": D(0), "credits": D(0)})
+
+    statuses = ["issued", "sent", "partially_paid", "partially_refunded", "refunded"]
     if customer_id:
-        q = q.filter(Document.customer_id == customer_id)
-    if supplier_id:
-        q = q.filter(Document.supplier_id == supplier_id)
-    outstanding = overdue = credit_balance = D(0)
-    for document in q.all():
-        balance = D(document.total) - D(document.paid_amount)
-        if document.doc_type == "credit_note":
-            credit_balance += balance
-            outstanding -= balance
-        else:
-            outstanding += balance
-            if balance > 0 and document.due_date and document.due_date < date.today():
-                overdue += balance
-    overdue = max(D(0), overdue - credit_balance)
-    return num(outstanding), num(overdue)
+        documents = db.query(Document).filter(
+            Document.company_id == company_id,
+            Document.customer_id == customer_id,
+            Document.supplier_id.is_(None),
+            Document.doc_type.in_(["invoice", "credit_note", "debit_note"]),
+            Document.status.in_(statuses),
+        ).all()
+        for document in documents:
+            current = bucket(document.currency)
+            amount = D(document.total) - D(document.paid_amount)
+            if document.doc_type == "credit_note":
+                current["outstanding"] -= amount
+                current["credits"] += amount
+            else:
+                current["outstanding"] += amount
+                if amount > 0 and document.due_date and document.due_date < date.today():
+                    current["overdue"] += amount
+    elif supplier_id:
+        purchases = db.query(Purchase).filter_by(
+            company_id=company_id, supplier_id=supplier_id).all()
+        for purchase in purchases:
+            current = bucket(purchase.currency)
+            amount = D(purchase.amount) + D(purchase.tax_amount) - D(purchase.paid_amount)
+            current["outstanding"] += amount
+            if amount > 0 and purchase.due_date and purchase.due_date < date.today():
+                current["overdue"] += amount
+        documents = db.query(Document).filter(
+            Document.company_id == company_id,
+            Document.supplier_id == supplier_id,
+            Document.doc_type.in_(["invoice", "credit_note", "debit_note"]),
+            Document.status.in_(statuses),
+        ).all()
+        for document in documents:
+            current = bucket(document.currency)
+            amount = D(document.total) - D(document.paid_amount)
+            if document.doc_type == "credit_note":
+                current["outstanding"] -= amount
+                current["credits"] += amount
+            else:
+                current["outstanding"] += amount
+                if amount > 0 and document.due_date and document.due_date < date.today():
+                    current["overdue"] += amount
+    for current in balances.values():
+        current["overdue"] = max(D(0), current["overdue"] - current["credits"])
+    return balances
 
 
 def customer_out(db, c):
-    outstanding, overdue = _balance(db, c.company_id, customer_id=c.id)
+    balances = _balances_by_currency(db, c.company_id, customer_id=c.id)
+    company = db.get(Company, c.company_id)
+    currency = c.currency or (company.currency if company else "USD") or "USD"
+    selected = balances.get(currency, {"outstanding": D(0), "overdue": D(0)})
+    by_currency = {cur: {"outstanding": num(value["outstanding"]),
+                         "overdue": num(value["overdue"])}
+                   for cur, value in balances.items()}
     return {"id": c.id, "company_id": c.company_id, "name": c.name, "email": c.email,
             "phone": c.phone, "tax_id": c.tax_id, "address": c.address,
-            "language": c.language, "currency": c.currency,
+            "language": c.language, "currency": currency,
             "payment_terms_days": c.payment_terms_days, "credit_limit": num(c.credit_limit),
-            "notes": c.notes, "balance": outstanding, "outstanding": outstanding,
-            "overdue": overdue,
+            "notes": c.notes, "balance": num(selected["outstanding"]),
+            "outstanding": num(selected["outstanding"]), "overdue": num(selected["overdue"]),
+            "balances_by_currency": by_currency,
             "created_at": c.created_at.isoformat() if c.created_at else None}
 
 
 def supplier_out(db, s):
-    outstanding, overdue = _balance(db, s.company_id, supplier_id=s.id)
+    balances = _balances_by_currency(db, s.company_id, supplier_id=s.id)
+    company = db.get(Company, s.company_id)
+    currency = s.currency or (company.currency if company else "USD") or "USD"
+    selected = balances.get(currency, {"outstanding": D(0), "overdue": D(0)})
+    by_currency = {cur: {"outstanding": num(value["outstanding"]),
+                         "overdue": num(value["overdue"])}
+                   for cur, value in balances.items()}
     return {"id": s.id, "company_id": s.company_id, "name": s.name, "email": s.email,
             "phone": s.phone, "tax_id": s.tax_id, "address": s.address,
-            "language": s.language, "currency": s.currency,
+            "language": s.language, "currency": currency,
             "payment_terms_days": s.payment_terms_days, "credit_limit": num(s.credit_limit),
-            "notes": s.notes, "balance": outstanding, "outstanding": outstanding,
-            "overdue": overdue,
+            "notes": s.notes, "balance": num(selected["outstanding"]),
+            "outstanding": num(selected["outstanding"]), "overdue": num(selected["overdue"]),
+            "balances_by_currency": by_currency,
             "created_at": s.created_at.isoformat() if s.created_at else None}
 
 
