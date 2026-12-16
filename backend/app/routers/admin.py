@@ -442,16 +442,21 @@ def report(report: str, request: Request, user: User = Depends(current_user),
         rows = [{
             "direction": "output", "currency": key[0], "tax_rate": float(key[1]),
             "taxable": num(value["taxable"]), "output_tax": num(value["output_tax"]),
-            "input_tax": 0,
+            "input_tax": 0, "net_tax": None,
         } for key, value in sorted(per.items())]
         rows.extend({
             "direction": "input", "currency": currency, "tax_rate": None,
-            "taxable": None, "output_tax": 0, "input_tax": num(value),
+            "taxable": None, "output_tax": 0, "input_tax": num(value), "net_tax": None,
         } for currency, value in sorted(input_tax.items()))
-        totals = {"output_tax": num(sum(v["output_tax"] for v in per.values())),
+        output_tax_total = sum(v["output_tax"] for v in per.values())
+        input_tax_total = sum(input_tax.values())
+        net_tax_total = output_tax_total - input_tax_total
+        rows.append({"direction": "total", "currency": "", "tax_rate": None,
+                     "taxable": None, "output_tax": num(output_tax_total),
+                     "input_tax": num(input_tax_total), "net_tax": num(net_tax_total)})
+        totals = {"output_tax": num(output_tax_total),
                   "input_tax": {currency: num(value) for currency, value in input_tax.items()},
-                  "net_tax": num(sum(v["output_tax"] for v in per.values())
-                                 - sum(input_tax.values()))}
+                  "net_tax": num(net_tax_total)}
     else:
         raise HTTPException(404, "Unknown report")
     if fmt == "csv":
