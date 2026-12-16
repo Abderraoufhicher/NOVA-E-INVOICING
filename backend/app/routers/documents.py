@@ -163,7 +163,7 @@ def build_document(db, user, body, source=None):
     validate_parties(db, user.company_id, body)
     currency = str(body.get("currency") or company.currency or "USD").upper()
     if len(currency) != 3 or not currency.isalpha():
-        raise HTTPException(422, "currency must be a three-letter ISO currency code")
+        raise HTTPException(422, "currency must be a three-letter code")
     language = str(body.get("language") or company.language or "en").lower()
     if language not in {"en", "ar", "fr"}:
         raise HTTPException(422, "language must be en, ar, or fr")
