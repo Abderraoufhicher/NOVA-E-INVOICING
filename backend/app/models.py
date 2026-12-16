@@ -178,7 +178,7 @@ class Purchase(Base):
     paid_amount = Column(Numeric(14, 2), default=Decimal("0"))
     notes = Column(Text, default="")
     supplier = relationship("Supplier")
-    payments = relationship("PurchasePayment", cascade="all, delete-orphan", order_by="PurchasePayment.id")
+    payments = relationship("PurchasePayment", back_populates="purchase", cascade="all, delete-orphan", order_by="PurchasePayment.id")
     created_at = Column(DateTime, default=now)
 
 
@@ -194,7 +194,7 @@ class PurchasePayment(Base):
     notes = Column(Text, default="")
     status = Column(String(30), default="completed")  # completed | refunded
     created_at = Column(DateTime, default=now)
-    purchase = relationship("Purchase")
+    purchase = relationship("Purchase", back_populates="payments")
 
 
 class Sequence(Base):
