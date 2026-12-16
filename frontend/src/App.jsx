@@ -1013,34 +1013,39 @@ function Purchases() {
   const { t, notify } = useApp();
   const [paying, setPaying] = useState(null);
   const suppliersQ = useFetch('/api/suppliers');
-  const supplierOptions = asArray(suppliersQ.data).map((s) => ({ value: s.id, label: s.name }));
+  const supplierOptions = asArray(suppliersQ.data).map((supplier) => ({
+    value: supplier.id, label: supplier.name,
+  }));
   return (
     <>
       <CrudPage title={t('purchasesTitle')} sub={t('purchasesSub')} endpoint="/api/purchases" createLabel={t('addExpense')}
         fields={[
-          { key: 'title', label: 'expenseTitle', required: true },
+          { key: 'number', label: 'purchaseNumber' },
           { key: 'supplier_id', label: 'supplier', type: 'select', options: supplierOptions },
           { key: 'category', label: 'category' },
           { key: 'amount', label: 'amount', type: 'number', required: true },
-          { key: 'currency', label: 'currency', type: 'select', options: CURRENCIES.map((c) => ({ value: c, label: c })) },
+          { key: 'tax_amount', label: 'taxAmount', type: 'number', default: 0 },
+          { key: 'currency', label: 'currency', type: 'select', default: 'USD',
+            options: CURRENCIES.map((currency) => ({ value: currency, label: currency })) },
           { key: 'date', label: 'billDate', type: 'date' },
           { key: 'due_date', label: 'dueDate', type: 'date' },
-          { key: 'reference', label: 'reference' },
           { key: 'notes', label: 'notes', type: 'textarea' },
         ]}
         columns={[
-          { key: 'title', label: 'expenseTitle' },
+          { key: 'number', label: 'purchaseNumber' },
           { key: 'supplier_name', label: 'supplier' },
           { key: 'category', label: 'category' },
           { key: 'date', label: 'billDate', date: true },
-          { key: 'amount', label: 'amount', money: true },
+          { key: 'total', label: 'total', money: true },
           { key: 'paid_amount', label: 'paidAmount', money: true },
+          { key: 'balance_due', label: 'balanceDue', money: true },
           { key: 'status', label: 'status', status: true },
         ]}
-        extraActions={(r, reload) => (
-          <button className="btn soft sm" onClick={() => setPaying({ record: r, reload })}>{t('pay')}</button>
+        extraActions={(record, reload) => (
+          <button className="btn soft sm" disabled={Number(record.balance_due) <= 0}
+            onClick={() => setPaying({ record, reload })}>{t('pay')}</button>
         )} />
-      {paying && <AmountModal title={t('payNow')} initial={paying.record.balance_due ?? paying.record.amount}
+      {paying && <AmountModal title={t('payNow')} initial={paying.record.balance_due ?? paying.record.total}
         onClose={() => setPaying(null)}
         onSubmit={async (amount) => {
           await api.post(`/api/purchases/${paying.record.id}/pay`, { amount });
