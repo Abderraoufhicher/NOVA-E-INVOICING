@@ -1250,7 +1250,11 @@ function Reminders() {
   }, [settingsQ.data]); // eslint-disable-line
   const save = async (e) => {
     e.preventDefault(); setBusy(true);
-    try { await api.put('/api/reminders/settings', { enabled: form.enabled, channel: form.channel, offsets_days: [-Number(form.days_before), 0, Number(form.days_after)] }); notify(t('saved')); }
+    try { await api.put('/api/reminders/settings', {
+      enabled: form.enabled, channel: form.channel,
+      offsets_days: [-Number(form.days_before), 0, Number(form.days_after)],
+      max_reminders: Number(form.max_reminders),
+    }); notify(t('saved')); }
     catch (err) { notify(err.network ? t('backendDown') : err.message, true); }
     finally { setBusy(false); }
   };
