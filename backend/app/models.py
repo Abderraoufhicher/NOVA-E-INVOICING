@@ -158,6 +158,7 @@ class Payment(Base):
     reference = Column(String(255), default="")
     notes = Column(Text, default="")
     status = Column(String(30), default="completed")  # completed | refunded
+    document = relationship("Document")
     created_at = Column(DateTime, default=now)
 
 
