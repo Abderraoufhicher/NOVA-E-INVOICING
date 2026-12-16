@@ -43,8 +43,10 @@ export function computeTotals(lines = [], options = {}) {
   });
   subtotal = round2(subtotal);
   taxTotal = round2(taxTotal);
-  const total = round2(subtotal * (1 - documentDiscount) + taxTotal + shipping);
-  return { lines: enriched, subtotal, tax_total: taxTotal, total };
+  const discountTotal = round2(subtotal * documentDiscount);
+  const total = round2(subtotal - discountTotal + taxTotal + shipping);
+  return { lines: enriched, subtotal, discount_total: discountTotal,
+    tax_total: taxTotal, shipping: round2(shipping), total };
 }
 
 export function fmtMoney(locale, amount, currency = 'USD') {
