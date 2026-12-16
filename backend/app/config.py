@@ -24,11 +24,11 @@ if APP_ENV in {"production", "prod"}:
     if not CORS_ORIGINS or "*" in CORS_ORIGINS:
         raise RuntimeError("Production requires explicit CORS_ORIGINS; wildcard origins are forbidden.")
     if BASE_DOMAIN == "localhost" or not re.fullmatch(
-            r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63}", BASE_DOMAIN):
+            r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}", BASE_DOMAIN):
         raise RuntimeError("Production requires BASE_DOMAIN to be a valid public parent domain.")
     if not CORS_ORIGIN_REGEX:
         # Allow the app origin and one tenant subdomain, but never arbitrary origins.
-        CORS_ORIGIN_REGEX = rf"^https://([a-z0-9-]+\\.)?{re.escape(BASE_DOMAIN)}$"
+        CORS_ORIGIN_REGEX = rf"^https://([a-z0-9-]+\.)?{re.escape(BASE_DOMAIN)}$"
     if JWT_EXPIRE_MINUTES < 5 or JWT_EXPIRE_MINUTES > 1440:
         raise RuntimeError("JWT_EXPIRE_MINUTES must be between 5 and 1440 in production.")
 
