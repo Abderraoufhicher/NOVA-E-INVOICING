@@ -238,6 +238,31 @@ def test_issued_immutable_and_credit_note_path(client, owner):
 
 
 
+
+def test_supplier_invoice_ubl_party_orientation_and_payment_boundary(client, owner):
+    h = owner["headers"]
+    supplier = client.post("/api/suppliers", headers=h, json={
+        "name": "Northwind Supplies", "tax_id": "SUP-001", "address": "Warehouse Road"}).json()
+    invoice = client.post("/api/documents", headers=h, json={
+        "doc_type": "invoice", "supplier_id": supplier["id"],
+        "lines": [{"description": "Materials", "quantity": 1, "unit_price": 100, "tax_rate": 5}]})
+    assert invoice.status_code == 201
+    issued = client.post(f"/api/documents/{invoice.json()['id']}/issue", headers=h)
+    assert issued.status_code == 200
+    xml = ET.fromstring(client.get(
+        f"/api/documents/{invoice.json()['id']}/ubl", headers=h).content)
+    ns = {"cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+          "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"}
+    supplier_name = xml.find(
+        "cac:AccountingSupplierParty/cac:Party/cac:PartyName/cbc:Name", ns).text
+    company = client.get("/api/company", headers=h).json()
+    customer_name = xml.find(
+        "cac:AccountingCustomerParty/cac:Party/cac:PartyName/cbc:Name", ns).text
+    assert supplier_name == "Northwind Supplies" and customer_name == company["name"]
+    assert client.post("/api/payments", headers=h, json={
+        "document_id": invoice.json()["id"], "amount": 1}).status_code == 409
+
+
 def test_credit_and_debit_notes_adjust_receivables_and_aging_reports(client, owner):
     h = owner["headers"]
     customer = make_customer(client, h, name="Balance customer")
