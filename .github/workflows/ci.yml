@@ -48,8 +48,16 @@ jobs:
           node-version: '20'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: cd frontend && npm ci
+      - run: cd frontend && npm install
       - name: Audit frontend dependencies
         run: cd frontend && npm audit --audit-level=moderate
       - run: cd frontend && npm test
       - run: cd frontend && npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-dependency-lock
+          path: |
+            frontend/package.json
+            frontend/package-lock.json
+          if-no-files-found: error
