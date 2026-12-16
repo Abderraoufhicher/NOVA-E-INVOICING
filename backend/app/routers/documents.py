@@ -1,0 +1,254 @@
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from sqlalchemy.orm import Session
+from ..config import DOC_TYPES
+from ..db import get_db
+from ..deps import check_limit, current_user, require_write
+from ..helpers import apply_fields, get_tenant, paginate, parse_date
+from ..models import Company, Customer, Document, DocumentLine, Supplier, TaxSettings, User
+from ..security import new_token
+from ..serializers import document_out
+from ..services import (D, assign_number, audit, calculate, document_pdf,
+                        document_ubl, effective_status, send_email)
+
+router = APIRouter(tags=["documents"])
+DOC_FIELDS = ["doc_type", "customer_id", "supplier_id", "issue_date", "due_date",
+              "currency", "language", "discount_percent", "shipping", "notes"]
+
+
+def tax_flags(db, company_id):
+    ts = db.query(TaxSettings).filter_by(company_id=company_id).first()
+    return (bool(ts.tax_inclusive), bool(ts.reverse_charge)) if ts else (False, False)
+
+
+def set_lines(db, doc, lines):
+    doc.lines.clear()
+    db.flush()
+    inclusive, reverse = tax_flags(db, doc.company_id)
+    subtotal, tax_total, total, line_totals = calculate(
+        lines, doc.discount_percent, doc.shipping, inclusive, reverse)
+    for ln, lt in zip(lines, line_totals):
+        doc.lines.append(DocumentLine(
+            company_id=doc.company_id, catalog_item_id=ln.get("catalog_item_id"),
+            description=ln.get("description", ""), quantity=D(ln.get("quantity", 1)),
+            unit_price=D(ln.get("unit_price", 0)), tax_rate=D(ln.get("tax_rate", 0)),
+            discount_percent=D(ln.get("discount_percent", 0)), line_total=lt))
+    doc.subtotal, doc.tax_total, doc.total = subtotal, tax_total, total
+
+
+def validate_parties(db, company_id, body):
+    if body.get("customer_id"):
+        get_tenant(db, Customer, body["customer_id"], company_id)
+    if body.get("supplier_id"):
+        get_tenant(db, Supplier, body["supplier_id"], company_id)
+
+
+def build_document(db, user, body, source=None):
+    doc_type = body.get("doc_type", "invoice")
+    if doc_type not in DOC_TYPES:
+        raise HTTPException(422, f"doc_type must be one of {DOC_TYPES}")
+    company = db.get(Company, user.company_id)
+    if doc_type == "invoice":
+        check_limit(db, company, "invoices_month")
+    validate_parties(db, user.company_id, body)
+    doc = Document(company_id=user.company_id, doc_type=doc_type, status="draft",
+                   currency=body.get("currency") or company.currency,
+                   language=body.get("language") or company.language,
+                   public_token=new_token(),
+                   source_document_id=source.id if source else body.get("source_document_id"))
+    apply_fields(doc, body, DOC_FIELDS, decimal_fields=("discount_percent", "shipping"),
+                 date_fields=("issue_date", "due_date"))
+    if not doc.issue_date:
+        from datetime import date
+        doc.issue_date = date.today()
+    db.add(doc); db.flush()
+    set_lines(db, doc, body.get("lines") or [])
+    return doc
+
+
+def issue_document(db, user, doc):
+    if doc.status == "cancelled":
+        raise HTTPException(409, "Cancelled document cannot be issued")
+    if doc.status != "draft":
+        return doc  # idempotent
+    if not doc.lines:
+        raise HTTPException(422, "Cannot issue a document with no lines")
+    company = db.get(Company, doc.company_id)
+    if not doc.number:
+        doc.number = assign_number(db, company, doc)
+    doc.status = "issued"
+    doc.issued_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    if not doc.public_token:
+        doc.public_token = new_token()
+    audit(db, doc.company_id, user.id if user else None, "document.issue", "documents", doc.id, doc.number)
+    return doc
+
+
+@router.get("/api/documents")
+def list_documents(doc_type: str = "", status: str = "", customer_id: int = 0,
+                   q: str = "", limit: int = 200, offset: int = 0,
+                   user: User = Depends(current_user), db: Session = Depends(get_db)):
+    query = db.query(Document).filter_by(company_id=user.company_id)
+    if doc_type:
+        query = query.filter_by(doc_type=doc_type)
+    if customer_id:
+        query = query.filter_by(customer_id=customer_id)
+    if q:
+        query = query.filter(Document.number.ilike(f"%{q}%"))
+    rows = paginate(query.order_by(Document.id.desc()), limit, offset)
+    out = [document_out(d, include_lines=False) for d in rows]
+    if status:
+        out = [d for d in out if d["status"] == status]
+    return out
+
+
+@router.post("/api/documents", status_code=201)
+async def create_document(request: Request, user: User = Depends(require_write),
+                          db: Session = Depends(get_db)):
+    body = await request.json()
+    doc = build_document(db, user, body)
+    audit(db, user.company_id, user.id, "document.create", "documents", doc.id, doc.doc_type)
+    db.commit(); db.refresh(doc)
+    return document_out(doc)
+
+
+@router.get("/api/documents/{doc_id}")
+def get_document(doc_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return document_out(get_tenant(db, Document, doc_id, user.company_id))
+
+
+@router.patch("/api/documents/{doc_id}")
+async def patch_document(doc_id: int, request: Request, user: User = Depends(require_write),
+                         db: Session = Depends(get_db)):
+    doc = get_tenant(db, Document, doc_id, user.company_id)
+    body = await request.json()
+    if doc.status != "draft":
+        # Issued documents are immutable except notes and cancellation.
+        allowed = {"notes", "status"}
+        if set(body.keys()) - allowed:
+            raise HTTPException(409, "Issued document is immutable; use a credit note to correct it")
+        if "notes" in body:
+            doc.notes = body["notes"]
+        if body.get("status") == "cancelled":
+            if D(doc.paid_amount) > 0:
+                raise HTTPException(409, "Cannot cancel a document with payments; refund first")
+            doc.status = "cancelled"
+        elif "status" in body and body["status"] != doc.status:
+            raise HTTPException(409, "Status changes happen via issue/send/pay actions")
+        db.commit(); db.refresh(doc)
+        return document_out(doc)
+    validate_parties(db, user.company_id, body)
+    if body.get("doc_type") and body["doc_type"] not in DOC_TYPES:
+        raise HTTPException(422, "Invalid doc_type")
+    apply_fields(doc, body, DOC_FIELDS, decimal_fields=("discount_percent", "shipping"),
+                 date_fields=("issue_date", "due_date"))
+    lines = body.get("lines")
+    if lines is None:
+        lines = [{"description": ln.description, "quantity": str(ln.quantity),
+                  "unit_price": str(ln.unit_price), "tax_rate": str(ln.tax_rate),
+                  "discount_percent": str(ln.discount_percent),
+                  "catalog_item_id": ln.catalog_item_id} for ln in doc.lines]
+    set_lines(db, doc, lines)
+    audit(db, user.company_id, user.id, "document.update", "documents", doc.id)
+    db.commit(); db.refresh(doc)
+    return document_out(doc)
+
+
+@router.delete("/api/documents/{doc_id}")
+def delete_document(doc_id: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
+    doc = get_tenant(db, Document, doc_id, user.company_id)
+    if doc.status != "draft":
+        raise HTTPException(409, "Only draft documents can be deleted; cancel instead")
+    audit(db, user.company_id, user.id, "document.delete", "documents", doc.id)
+    db.delete(doc); db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/documents/{doc_id}/issue")
+def issue(doc_id: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
+    doc = get_tenant(db, Document, doc_id, user.company_id)
+    issue_document(db, user, doc)
+    db.commit(); db.refresh(doc)
+    return document_out(doc)
+
+
+def _copy_body(doc, target_type=None):
+    return {"doc_type": target_type or doc.doc_type, "customer_id": doc.customer_id,
+            "supplier_id": doc.supplier_id, "currency": doc.currency,
+            "language": doc.language, "discount_percent": str(doc.discount_percent),
+            "shipping": str(doc.shipping), "notes": doc.notes,
+            "lines": [{"description": ln.description, "quantity": str(ln.quantity),
+                       "unit_price": str(ln.unit_price), "tax_rate": str(ln.tax_rate),
+                       "discount_percent": str(ln.discount_percent),
+                       "catalog_item_id": ln.catalog_item_id} for ln in doc.lines]}
+
+
+@router.post("/api/documents/{doc_id}/duplicate", status_code=201)
+def duplicate(doc_id: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
+    src = get_tenant(db, Document, doc_id, user.company_id)
+    doc = build_document(db, user, _copy_body(src), source=src)
+    audit(db, user.company_id, user.id, "document.duplicate", "documents", doc.id, f"from {src.id}")
+    db.commit(); db.refresh(doc)
+    return document_out(doc)
+
+
+@router.post("/api/documents/{doc_id}/convert", status_code=201)
+async def convert(doc_id: int, request: Request, user: User = Depends(require_write),
+                  db: Session = Depends(get_db)):
+    src = get_tenant(db, Document, doc_id, user.company_id)
+    body = await request.json()
+    target = body.get("target_type") or body.get("doc_type")
+    if target not in DOC_TYPES:
+        raise HTTPException(422, f"target_type must be one of {DOC_TYPES}")
+    doc = build_document(db, user, _copy_body(src, target), source=src)
+    audit(db, user.company_id, user.id, "document.convert", "documents", doc.id,
+          f"{src.doc_type}->{target} from {src.id}")
+    db.commit(); db.refresh(doc)
+    return document_out(doc)
+
+
+@router.get("/api/documents/{doc_id}/pdf")
+def pdf(doc_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    doc = get_tenant(db, Document, doc_id, user.company_id)
+    data = document_pdf(db.get(Company, doc.company_id), doc)
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{doc.number or "draft"}.pdf"'})
+
+
+@router.get("/api/documents/{doc_id}/ubl")
+def ubl(doc_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    doc = get_tenant(db, Document, doc_id, user.company_id)
+    data = document_ubl(db.get(Company, doc.company_id), doc)
+    return Response(content=data, media_type="application/xml",
+                    headers={"Content-Disposition": f'attachment; filename="{doc.number or "draft"}.xml"'})
+
+
+@router.post("/api/documents/{doc_id}/send")
+async def send(doc_id: int, request: Request, user: User = Depends(require_write),
+               db: Session = Depends(get_db)):
+    doc = get_tenant(db, Document, doc_id, user.company_id)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if doc.status == "draft":
+        issue_document(db, user, doc)
+    if doc.status == "cancelled":
+        raise HTTPException(409, "Cannot send a cancelled document")
+    company = db.get(Company, doc.company_id)
+    recipient = body.get("email") or (doc.customer.email if doc.customer else "")
+    if not recipient:
+        raise HTTPException(422, "No recipient email (customer has none)")
+    subject = body.get("subject") or f"{doc.doc_type.replace('_', ' ').title()} {doc.number} from {company.name}"
+    text = body.get("message") or (
+        f"Hello,\n\nPlease find {doc.doc_type.replace('_', ' ')} {doc.number} "
+        f"for {doc.total} {doc.currency}, due {doc.due_date or '-'}.\n"
+        f"View it online with token: {doc.public_token}\n\n{company.name}")
+    result, log = send_email(db, doc.company_id, recipient, subject, text, kind="document_send")
+    if doc.status == "issued":
+        doc.status = "sent"
+    audit(db, doc.company_id, user.id, "document.send", "documents", doc.id,
+          f"to {recipient} email_sent={result['email_sent']}")
+    db.commit(); db.refresh(doc)
+    return {"ok": True, "email_sent": result["email_sent"], "email_log_id": log.id,
+            "recipient": recipient, "document": document_out(doc)}

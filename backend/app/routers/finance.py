@@ -1,0 +1,388 @@
+from datetime import date, timedelta
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+from ..adapters import PaymentAdapter
+from ..config import DOC_TYPES
+from ..db import get_db
+from ..deps import block_sales, current_user, require_write
+from ..helpers import apply_fields, get_tenant, paginate, parse_date
+from ..models import (Company, Customer, Document, Payment, Purchase, Recurring,
+                      ReminderLog, ReminderSettings, Supplier, User)
+from ..serializers import document_out, payment_out, purchase_out
+from ..services import D, add_interval, audit, money, refresh_payment_status, send_email
+from .documents import build_document, issue_document
+
+router = APIRouter(tags=["finance"])
+PURCHASE_FIELDS = ["supplier_id", "number", "date", "due_date", "amount", "tax_amount",
+                   "currency", "category", "status", "notes"]
+
+
+def sales_write(user: User = Depends(require_write)):
+    if user.role == "sales":
+        raise HTTPException(403, "Sales role has no access to purchases")
+    return user
+
+
+# ---------------- Purchases / expenses ----------------
+@router.get("/api/purchases")
+def list_purchases(status: str = "", category: str = "", limit: int = 200, offset: int = 0,
+                   user: User = Depends(block_sales), db: Session = Depends(get_db)):
+    q = db.query(Purchase).filter_by(company_id=user.company_id)
+    if status:
+        q = q.filter_by(status=status)
+    if category:
+        q = q.filter_by(category=category)
+    return [purchase_out(p) for p in paginate(q.order_by(Purchase.id.desc()), limit, offset)]
+
+
+@router.post("/api/purchases", status_code=201)
+async def create_purchase(request: Request, user: User = Depends(sales_write),
+                          db: Session = Depends(get_db)):
+    body = await request.json()
+    if body.get("supplier_id"):
+        get_tenant(db, Supplier, body["supplier_id"], user.company_id)
+    p = Purchase(company_id=user.company_id,
+                 currency=body.get("currency") or db.get(Company, user.company_id).currency)
+    apply_fields(p, body, PURCHASE_FIELDS, decimal_fields=("amount", "tax_amount"),
+                 date_fields=("date", "due_date"))
+    if not p.date:
+        p.date = date.today()
+    db.add(p); db.flush()
+    audit(db, user.company_id, user.id, "purchase.create", "purchases", p.id)
+    db.commit(); db.refresh(p)
+    return purchase_out(p)
+
+
+@router.get("/api/purchases/{pid}")
+def get_purchase(pid: int, user: User = Depends(block_sales), db: Session = Depends(get_db)):
+    return purchase_out(get_tenant(db, Purchase, pid, user.company_id))
+
+
+@router.patch("/api/purchases/{pid}")
+async def patch_purchase(pid: int, request: Request, user: User = Depends(sales_write),
+                         db: Session = Depends(get_db)):
+    p = get_tenant(db, Purchase, pid, user.company_id)
+    body = await request.json()
+    if body.get("supplier_id"):
+        get_tenant(db, Supplier, body["supplier_id"], user.company_id)
+    apply_fields(p, body, PURCHASE_FIELDS, decimal_fields=("amount", "tax_amount"),
+                 date_fields=("date", "due_date"))
+    db.commit(); db.refresh(p)
+    return purchase_out(p)
+
+
+@router.delete("/api/purchases/{pid}")
+def delete_purchase(pid: int, user: User = Depends(sales_write), db: Session = Depends(get_db)):
+    p = get_tenant(db, Purchase, pid, user.company_id)
+    db.delete(p); db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/purchases/{pid}/pay")
+async def pay_purchase(pid: int, request: Request, user: User = Depends(sales_write),
+                       db: Session = Depends(get_db)):
+    p = get_tenant(db, Purchase, pid, user.company_id)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    total = D(p.amount) + D(p.tax_amount)
+    amount = D(body["amount"]) if body.get("amount") is not None else total - D(p.paid_amount)
+    if amount <= 0:
+        raise HTTPException(422, "amount must be positive")
+    if D(p.paid_amount) + amount > total:
+        raise HTTPException(422, "Payment exceeds purchase balance")
+    p.paid_amount = money(D(p.paid_amount) + amount)
+    p.status = "paid" if p.paid_amount >= total else "partially_paid"
+    audit(db, user.company_id, user.id, "purchase.pay", "purchases", p.id, str(amount))
+    db.commit(); db.refresh(p)
+    return purchase_out(p)
+
+
+# ---------------- Payments ----------------
+@router.get("/api/payments")
+def list_payments(document_id: int = 0, limit: int = 200, offset: int = 0,
+                  user: User = Depends(current_user), db: Session = Depends(get_db)):
+    q = db.query(Payment).filter_by(company_id=user.company_id)
+    if document_id:
+        q = q.filter_by(document_id=document_id)
+    return [payment_out(p) for p in paginate(q.order_by(Payment.id.desc()), limit, offset)]
+
+
+@router.post("/api/payments", status_code=201)
+async def create_payment(request: Request, user: User = Depends(require_write),
+                         db: Session = Depends(get_db)):
+    body = await request.json()
+    if not body.get("document_id"):
+        raise HTTPException(422, "document_id is required")
+    doc = get_tenant(db, Document, body["document_id"], user.company_id)
+    if doc.status in ("draft", "cancelled"):
+        raise HTTPException(409, f"Cannot pay a {doc.status} document; issue it first")
+    amount = D(body.get("amount"))
+    if amount <= 0:
+        raise HTTPException(422, "amount must be positive")
+    balance = D(doc.total) - D(doc.paid_amount)
+    if amount > balance:
+        raise HTTPException(422, f"Payment {amount} exceeds balance due {money(balance)}")
+    payment = Payment(company_id=user.company_id, document_id=doc.id, amount=money(amount),
+                      method=body.get("method", "bank_transfer"),
+                      date=parse_date(body.get("date"), date.today()),
+                      reference=body.get("reference", ""), notes=body.get("notes", ""))
+    db.add(payment)
+    doc.paid_amount = money(D(doc.paid_amount) + amount)
+    refresh_payment_status(doc)
+    # Honest sandbox gateway record; manual payments are recorded, not charged.
+    gateway = PaymentAdapter().charge(str(amount), doc.currency, payment.reference)
+    audit(db, user.company_id, user.id, "payment.create", "payments", None,
+          f"doc {doc.id} amount {amount} gateway={gateway['status']}")
+    db.commit(); db.refresh(payment); db.refresh(doc)
+    return {**payment_out(payment), "document": document_out(doc, include_lines=False)}
+
+
+@router.post("/api/payments/{pid}/refund")
+def refund_payment(pid: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
+    payment = get_tenant(db, Payment, pid, user.company_id)
+    if payment.status == "refunded":
+        raise HTTPException(409, "Payment already refunded")
+    doc = db.get(Document, payment.document_id)
+    payment.status = "refunded"
+    if doc:
+        doc.paid_amount = money(max(D(doc.paid_amount) - D(payment.amount), D(0)))
+        refresh_payment_status(doc)
+    audit(db, user.company_id, user.id, "payment.refund", "payments", payment.id)
+    db.commit(); db.refresh(payment)
+    return {**payment_out(payment),
+            "document": document_out(doc, include_lines=False) if doc else None}
+
+
+# ---------------- Reminders ----------------
+DEFAULT_TEMPLATES = {"ar": "تذكير: الفاتورة {number} بمبلغ {amount} تستحق في {due_date}",
+                     "en": "Reminder: invoice {number} for {amount} is due on {due_date}",
+                     "fr": "Rappel : la facture {number} de {amount} est due le {due_date}"}
+
+
+def get_settings(db, company_id):
+    s = db.query(ReminderSettings).filter_by(company_id=company_id).first()
+    if not s:
+        s = ReminderSettings(company_id=company_id, enabled=True, offsets_days=[-3, 0, 7, 14],
+                             channel="email", templates=dict(DEFAULT_TEMPLATES))
+        db.add(s); db.flush()
+    return s
+
+
+def settings_out(s):
+    return {"enabled": bool(s.enabled), "offsets_days": s.offsets_days or [],
+            "channel": s.channel, "templates": s.templates or {}}
+
+
+@router.get("/api/reminders/settings")
+def reminder_settings(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    s = get_settings(db, user.company_id)
+    db.commit()
+    return settings_out(s)
+
+
+@router.put("/api/reminders/settings")
+async def put_reminder_settings(request: Request, user: User = Depends(require_write),
+                                db: Session = Depends(get_db)):
+    body = await request.json()
+    s = get_settings(db, user.company_id)
+    if "enabled" in body:
+        s.enabled = bool(body["enabled"])
+    if "offsets_days" in body:
+        s.offsets_days = [int(x) for x in body["offsets_days"]]
+    if "channel" in body:
+        s.channel = body["channel"]
+    if "templates" in body:
+        s.templates = body["templates"]
+    db.commit(); db.refresh(s)
+    return settings_out(s)
+
+
+def log_out(log):
+    return {"id": log.id, "document_id": log.document_id, "offset_days": log.offset_days,
+            "channel": log.channel, "recipient": log.recipient, "message": log.message,
+            "status": log.status, "email_sent": bool(log.email_sent),
+            "created_at": log.created_at.isoformat() if log.created_at else None}
+
+
+@router.get("/api/reminders/logs")
+def reminder_logs(limit: int = 200, offset: int = 0, user: User = Depends(current_user),
+                  db: Session = Depends(get_db)):
+    q = db.query(ReminderLog).filter_by(company_id=user.company_id)
+    return [log_out(l) for l in paginate(q.order_by(ReminderLog.id.desc()), limit, offset)]
+
+
+def render_template(template, company, doc):
+    return template.format(number=doc.number or doc.id,
+                           amount=f"{money(D(doc.total)-D(doc.paid_amount))} {doc.currency}",
+                           due_date=doc.due_date or "-", company=company.name,
+                           customer=doc.customer.name if doc.customer else "")
+
+
+def create_reminder(db, company, doc, offset, settings):
+    existing = db.query(ReminderLog).filter_by(company_id=company.id, document_id=doc.id,
+                                               offset_days=offset, channel=settings.channel).first()
+    if existing:
+        return existing, False
+    lang = doc.language if doc.language in (settings.templates or {}) else "en"
+    template = (settings.templates or {}).get(lang) or DEFAULT_TEMPLATES["en"]
+    try:
+        message = render_template(template, company, doc)
+    except (KeyError, IndexError):
+        message = template
+    recipient = doc.customer.email if doc.customer else ""
+    email_sent, status = False, "logged"
+    if settings.channel == "email" and recipient:
+        result, _ = send_email(db, company.id, recipient,
+                               f"Payment reminder: {doc.number}", message, kind="reminder")
+        email_sent = result["email_sent"]
+        status = "sent" if email_sent else "logged"
+    log = ReminderLog(company_id=company.id, document_id=doc.id, offset_days=offset,
+                      channel=settings.channel, recipient=recipient, message=message,
+                      status=status, email_sent=email_sent)
+    db.add(log); db.flush()
+    return log, True
+
+
+@router.post("/api/reminders/run")
+def run_reminders(user: User = Depends(require_write), db: Session = Depends(get_db)):
+    company = db.get(Company, user.company_id)
+    settings = get_settings(db, user.company_id)
+    created = []
+    if settings.enabled:
+        today = date.today()
+        docs = db.query(Document).filter(
+            Document.company_id == user.company_id, Document.doc_type == "invoice",
+            Document.status.in_(["issued", "sent", "partially_paid"])).all()
+        for doc in docs:
+            if not doc.due_date or D(doc.total) - D(doc.paid_amount) <= 0:
+                continue
+            for offset in settings.offsets_days or []:
+                trigger = doc.due_date + timedelta(days=int(offset))
+                # Fire when the trigger day has arrived (catches missed runs);
+                # dedupe is by (document, offset, channel).
+                if trigger <= today:
+                    log, was_created = create_reminder(db, company, doc, int(offset), settings)
+                    if was_created:
+                        created.append(log_out(log))
+    audit(db, user.company_id, user.id, "reminders.run", "reminders", None, f"created {len(created)}")
+    db.commit()
+    return {"ok": True, "created": len(created), "logs": created}
+
+
+@router.post("/api/documents/{doc_id}/remind")
+def remind(doc_id: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
+    doc = get_tenant(db, Document, doc_id, user.company_id)
+    if doc.status in ("draft", "cancelled", "paid"):
+        raise HTTPException(409, f"Cannot remind for a {doc.status} document")
+    company = db.get(Company, user.company_id)
+    settings = get_settings(db, user.company_id)
+    offset = (date.today() - doc.due_date).days if doc.due_date else 0
+    # Manual reminders use a distinct offset bucket per day so repeats dedupe same-day.
+    log, created = create_reminder(db, company, doc, offset, settings)
+    db.commit()
+    return {"ok": True, "created": created, "email_sent": bool(log.email_sent), "log": log_out(log)}
+
+
+# ---------------- Recurring ----------------
+RECURRING_FIELDS = ["customer_id", "name", "doc_type", "interval", "next_date", "active",
+                    "auto_issue", "currency", "language", "lines", "discount_percent",
+                    "shipping", "notes", "due_days"]
+
+
+def recurring_out(r):
+    return {"id": r.id, "company_id": r.company_id, "customer_id": r.customer_id,
+            "name": r.name, "doc_type": r.doc_type, "interval": r.interval,
+            "next_date": r.next_date.isoformat() if r.next_date else None,
+            "active": bool(r.active), "auto_issue": bool(r.auto_issue),
+            "currency": r.currency, "language": r.language, "lines": r.lines or [],
+            "discount_percent": float(D(r.discount_percent)), "shipping": float(D(r.shipping)),
+            "notes": r.notes, "due_days": r.due_days,
+            "last_document_id": r.last_document_id,
+            "last_run_date": r.last_run_date.isoformat() if r.last_run_date else None}
+
+
+@router.get("/api/recurring")
+def list_recurring(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.query(Recurring).filter_by(company_id=user.company_id).order_by(Recurring.id.desc()).all()
+    return [recurring_out(r) for r in rows]
+
+
+@router.post("/api/recurring", status_code=201)
+async def create_recurring(request: Request, user: User = Depends(require_write),
+                           db: Session = Depends(get_db)):
+    body = await request.json()
+    if body.get("interval", "monthly") not in ("weekly", "monthly", "quarterly", "annual"):
+        raise HTTPException(422, "interval must be weekly|monthly|quarterly|annual")
+    if body.get("customer_id"):
+        get_tenant(db, Customer, body["customer_id"], user.company_id)
+    r = Recurring(company_id=user.company_id,
+                  currency=body.get("currency") or db.get(Company, user.company_id).currency)
+    apply_fields(r, body, RECURRING_FIELDS, decimal_fields=("discount_percent", "shipping"),
+                 date_fields=("next_date",))
+    if not r.next_date:
+        r.next_date = date.today()
+    db.add(r); db.flush()
+    audit(db, user.company_id, user.id, "recurring.create", "recurring", r.id)
+    db.commit(); db.refresh(r)
+    return recurring_out(r)
+
+
+@router.get("/api/recurring/{rid}")
+def get_recurring(rid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return recurring_out(get_tenant(db, Recurring, rid, user.company_id))
+
+
+@router.patch("/api/recurring/{rid}")
+async def patch_recurring(rid: int, request: Request, user: User = Depends(require_write),
+                          db: Session = Depends(get_db)):
+    r = get_tenant(db, Recurring, rid, user.company_id)
+    body = await request.json()
+    if body.get("customer_id"):
+        get_tenant(db, Customer, body["customer_id"], user.company_id)
+    apply_fields(r, body, RECURRING_FIELDS, decimal_fields=("discount_percent", "shipping"),
+                 date_fields=("next_date",))
+    db.commit(); db.refresh(r)
+    return recurring_out(r)
+
+
+@router.delete("/api/recurring/{rid}")
+def delete_recurring(rid: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
+    r = get_tenant(db, Recurring, rid, user.company_id)
+    db.delete(r); db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/recurring/{rid}/run", status_code=201)
+def run_recurring(rid: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
+    r = get_tenant(db, Recurring, rid, user.company_id)
+    if not r.active:
+        raise HTTPException(409, "Recurring schedule is inactive")
+    today = date.today()
+    # Idempotent: a second run before the next scheduled date returns the
+    # document already generated for the current period.
+    if r.last_document_id and r.next_date and r.next_date > today \
+            and r.last_generated_for and r.last_generated_for <= today:
+        existing = db.get(Document, r.last_document_id)
+        if existing:
+            return {"created": False, "document": document_out(existing),
+                    "recurring": recurring_out(r)}
+    scheduled_for = r.next_date or today
+    body = {"doc_type": r.doc_type or "invoice", "customer_id": r.customer_id,
+            "issue_date": scheduled_for.isoformat(),
+            "due_date": (scheduled_for + timedelta(days=r.due_days or 30)).isoformat(),
+            "currency": r.currency, "language": r.language, "lines": r.lines or [],
+            "discount_percent": str(r.discount_percent), "shipping": str(r.shipping),
+            "notes": r.notes}
+    doc = build_document(db, user, body)
+    doc.recurring_id = r.id
+    if r.auto_issue:
+        issue_document(db, user, doc)
+    r.last_document_id = doc.id
+    r.last_run_date = today
+    r.last_generated_for = scheduled_for
+    r.next_date = add_interval(scheduled_for, r.interval)
+    audit(db, user.company_id, user.id, "recurring.run", "recurring", r.id, f"doc {doc.id}")
+    db.commit(); db.refresh(doc); db.refresh(r)
+    return {"created": True, "document": document_out(doc), "recurring": recurring_out(r)}

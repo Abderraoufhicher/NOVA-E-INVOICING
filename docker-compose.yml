@@ -1,0 +1,5 @@
+services:
+  db: {image: postgres:16, environment: {POSTGRES_DB: nova_einvoicing, POSTGRES_USER: nova, POSTGRES_PASSWORD: change-me}, volumes: [dbdata:/var/lib/postgresql/data]}
+  backend: {build: ./backend, environment: {DATABASE_URL: postgresql+psycopg2://nova:change-me@db:5432/nova_einvoicing, SECRET_KEY: change-me}, ports: ["8000:8000"], depends_on: [db]}
+  frontend: {build: ./frontend, ports: ["3000:80"], depends_on: [backend]}
+volumes: {dbdata: {}}

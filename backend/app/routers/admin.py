@@ -1,0 +1,486 @@
+import csv, io, re
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from sqlalchemy.orm import Session
+from ..adapters import ComplianceAdapter
+from ..config import PLANS, ROLES
+from ..db import get_db
+from ..deps import (block_sales, check_limit, current_user, is_platform_admin,
+                    plan_limits, require_roles, require_write)
+from ..helpers import get_tenant, paginate, parse_date
+from ..models import (AuditLog, Company, ComplianceSubmission, Customer, Document,
+                      Payment, Purchase, ReminderLog, TaxSettings, TeamInvite, User)
+from ..security import hash_password, hash_token, new_token
+from ..serializers import company_out, document_out, user_out
+from ..services import D, audit, document_pdf, money, num, send_email
+from .auth import auth_response
+
+router = APIRouter(tags=["admin"])
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+ISSUED = ["issued", "sent", "partially_paid", "paid"]
+
+
+# ---------------- Team ----------------
+@router.get("/api/team")
+def team(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    users = db.query(User).filter_by(company_id=user.company_id).order_by(User.id).all()
+    invites = db.query(TeamInvite).filter_by(company_id=user.company_id, used=False).all()
+    return {"members": [user_out(u) for u in users],
+            "pending_invites": [{"id": i.id, "email": i.email, "role": i.role,
+                                 "expires_at": i.expires_at.isoformat()} for i in invites]}
+
+
+@router.post("/api/team/invite", status_code=201)
+async def invite(request: Request, user: User = Depends(require_roles("owner", "admin")),
+                 db: Session = Depends(get_db)):
+    body = await request.json()
+    email = str(body.get("email", "")).strip().lower()
+    role = body.get("role", "read_only")
+    if not EMAIL_RE.match(email):
+        raise HTTPException(422, "Invalid email")
+    if role not in ROLES or role == "owner":
+        raise HTTPException(422, f"role must be one of {[r for r in ROLES if r != 'owner']}")
+    if db.query(User).filter_by(email=email).first():
+        raise HTTPException(409, "User already exists")
+    check_limit(db, db.get(Company, user.company_id), "users")
+    token = new_token()
+    inv = TeamInvite(company_id=user.company_id, email=email, role=role,
+                     token_hash=hash_token(token),
+                     expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=7))
+    db.add(inv); db.flush()
+    result, _ = send_email(db, user.company_id, email, "You are invited to NOVA E-Invoicing",
+                           f"You were invited as {role}. Accept with this token: {token}",
+                           kind="team_invite")
+    audit(db, user.company_id, user.id, "team.invite", "team", inv.id, email)
+    db.commit()
+    # Token returned to the inviting admin so they can share the link when
+    # email is unconfigured (email_sent tells them which case applies).
+    return {"ok": True, "invite_id": inv.id, "email": email, "role": role,
+            "invite_token": token, "email_sent": result["email_sent"]}
+
+
+@router.post("/api/team/accept", status_code=201)
+async def accept(request: Request, db: Session = Depends(get_db)):
+    body = await request.json()
+    password = str(body.get("password", ""))
+    if len(password) < 8:
+        raise HTTPException(422, "Password must be at least 8 characters")
+    inv = db.query(TeamInvite).filter_by(token_hash=hash_token(str(body.get("token", "")))).first()
+    if not inv or inv.used or inv.expires_at < datetime.now(timezone.utc).replace(tzinfo=None):
+        raise HTTPException(400, "Invalid or expired invite token")
+    if db.query(User).filter_by(email=inv.email).first():
+        raise HTTPException(409, "User already exists")
+    user = User(company_id=inv.company_id, email=inv.email,
+                password_hash=hash_password(password), name=body.get("name", ""), role=inv.role)
+    db.add(user); inv.used = True; db.flush()
+    audit(db, inv.company_id, user.id, "team.accept", "users", user.id)
+    db.commit(); db.refresh(user)
+    return auth_response(user, db.get(Company, inv.company_id))
+
+
+@router.patch("/api/team/{user_id}")
+async def patch_member(user_id: int, request: Request,
+                       user: User = Depends(require_roles("owner", "admin")),
+                       db: Session = Depends(get_db)):
+    member = get_tenant(db, User, user_id, user.company_id)
+    body = await request.json()
+    if member.role == "owner" and (body.get("role") not in (None, "owner")
+                                   or body.get("active") is False):
+        raise HTTPException(409, "The company owner cannot be demoted or deactivated")
+    if body.get("role"):
+        if body["role"] not in ROLES:
+            raise HTTPException(422, "Invalid role")
+        member.role = body["role"]
+    if "active" in body:
+        member.active = bool(body["active"])
+    if "name" in body:
+        member.name = body["name"]
+    audit(db, user.company_id, user.id, "team.update", "users", member.id)
+    db.commit(); db.refresh(member)
+    return user_out(member)
+
+
+# ---------------- Tax / compliance ----------------
+def get_tax(db, company_id):
+    ts = db.query(TaxSettings).filter_by(company_id=company_id).first()
+    if not ts:
+        ts = TaxSettings(company_id=company_id, rates=[], required_fields=[])
+        db.add(ts); db.flush()
+    return ts
+
+
+def tax_out(ts):
+    return {"country": ts.country, "tax_id": ts.tax_id, "rates": ts.rates or [],
+            "tax_inclusive": bool(ts.tax_inclusive),
+            "reverse_charge": bool(ts.reverse_charge),
+            "required_fields": ts.required_fields or []}
+
+
+@router.get("/api/tax/settings")
+def tax_settings(user: User = Depends(block_sales), db: Session = Depends(get_db)):
+    ts = get_tax(db, user.company_id)
+    db.commit()
+    return tax_out(ts)
+
+
+@router.put("/api/tax/settings")
+async def put_tax(request: Request, user: User = Depends(require_write),
+                  db: Session = Depends(get_db)):
+    if user.role == "sales":
+        raise HTTPException(403, "Sales role has no access to tax settings")
+    body = await request.json()
+    ts = get_tax(db, user.company_id)
+    for f in ("country", "tax_id", "rates", "required_fields"):
+        if f in body:
+            setattr(ts, f, body[f])
+    for f in ("tax_inclusive", "reverse_charge"):
+        if f in body:
+            setattr(ts, f, bool(body[f]))
+    company = db.get(Company, user.company_id)
+    if body.get("tax_id"):
+        company.tax_id = body["tax_id"]
+    if body.get("country"):
+        company.country = body["country"]
+    audit(db, user.company_id, user.id, "tax.settings.update", "tax_settings", ts.id)
+    db.commit(); db.refresh(ts)
+    return tax_out(ts)
+
+
+@router.get("/api/compliance/status")
+def compliance(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    company = db.get(Company, user.company_id)
+    ts = get_tax(db, user.company_id)
+    checks = {"company_name": bool(company.name), "company_tax_id": bool(company.tax_id),
+              "company_address": bool(company.address), "company_email": bool(company.email),
+              "country": bool(company.country or ts.country),
+              "tax_rates_configured": bool(ts.rates),
+              "invoice_prefix": bool(company.invoice_prefix)}
+    missing = [k for k, ok in checks.items() if not ok]
+    completeness = round(100 * (len(checks) - len(missing)) / len(checks))
+    errors = []
+    adapter = ComplianceAdapter()
+    issued = db.query(Document).filter(Document.company_id == user.company_id,
+                                       Document.status.in_(ISSUED)).all()
+    for doc in issued[:100]:
+        for e in adapter.validate(company, doc):
+            errors.append({"document_id": doc.id, "number": doc.number, "error": e})
+    submissions = db.query(ComplianceSubmission).filter_by(company_id=user.company_id).all()
+    return {"completeness": completeness, "missing": missing,
+            "validation_errors": errors,
+            "submissions": [{"id": s.id, "document_id": s.document_id, "adapter": s.adapter,
+                             "status": s.status, "detail": s.detail} for s in submissions],
+            "adapters": [{"name": "generic_ubl", "submits_to_government": False,
+                          "detail": "UBL 2.1 XML generation only; no government submission is performed."}],
+            "note": "No tax-authority submission is configured or claimed."}
+
+
+# ---------------- Analytics ----------------
+@router.get("/api/analytics/summary")
+def analytics(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    params = request.query_params
+    date_from = parse_date(params.get("from") or params.get("date_from"))
+    date_to = parse_date(params.get("to") or params.get("date_to"))
+    docs = db.query(Document).filter(Document.company_id == user.company_id,
+                                     Document.doc_type.in_(["invoice", "debit_note"]),
+                                     Document.status.in_(ISSUED)).all()
+    credits = db.query(Document).filter(Document.company_id == user.company_id,
+                                        Document.doc_type == "credit_note",
+                                        Document.status.in_(ISSUED)).all()
+    payments = db.query(Payment).filter_by(company_id=user.company_id, status="completed").all()
+
+    def in_range(d):
+        return (not date_from or d >= date_from) and (not date_to or d <= date_to)
+
+    currencies = {}
+    def bucket(cur):
+        return currencies.setdefault(cur, {"invoiced": D(0), "collected": D(0),
+                                           "outstanding": D(0), "overdue": D(0),
+                                           "invoice_count": 0})
+    today = date.today()
+    top = defaultdict(lambda: {"customer_id": None, "name": "", "invoiced": D(0), "currency": ""})
+    trend = defaultdict(lambda: {"invoiced": D(0), "collected": D(0)})
+    for d in docs:
+        b = bucket(d.currency)
+        bal = D(d.total) - D(d.paid_amount)
+        if bal > 0:
+            b["outstanding"] += bal
+            if d.due_date and d.due_date < today:
+                b["overdue"] += bal
+        if d.issue_date and in_range(d.issue_date):
+            b["invoiced"] += D(d.total); b["invoice_count"] += 1
+            trend[d.issue_date.isoformat()]["invoiced"] += D(d.total)
+            if d.customer_id:
+                t = top[(d.customer_id, d.currency)]
+                t.update(customer_id=d.customer_id, currency=d.currency,
+                         name=d.customer.name if d.customer else "")
+                t["invoiced"] += D(d.total)
+    for d in credits:
+        if d.issue_date and in_range(d.issue_date):
+            bucket(d.currency)["invoiced"] -= D(d.total)
+    doc_currency = {d.id: d.currency for d in docs}
+    for p in payments:
+        if p.date and in_range(p.date) and p.document_id in doc_currency:
+            cur = doc_currency[p.document_id]
+            bucket(cur)["collected"] += D(p.amount)
+            trend[p.date.isoformat()]["collected"] += D(p.amount)
+    currencies_out = {}
+    for cur, b in currencies.items():
+        rate = float(money(b["collected"] / b["invoiced"] * 100)) if b["invoiced"] > 0 else 0.0
+        currencies_out[cur] = {"invoiced": num(b["invoiced"]), "collected": num(b["collected"]),
+                               "outstanding": num(b["outstanding"]), "overdue": num(b["overdue"]),
+                               "collection_rate": rate, "invoice_count": b["invoice_count"]}
+    recent = sorted(docs, key=lambda d: d.id, reverse=True)[:10]
+    upcoming = [d for d in docs if d.due_date and today <= d.due_date <= today + timedelta(days=30)
+                and D(d.total) - D(d.paid_amount) > 0]
+    upcoming.sort(key=lambda d: d.due_date)
+    logs = db.query(ReminderLog).filter_by(company_id=user.company_id).all()
+    return {"currencies": currencies_out,
+            "top_customers": sorted(
+                [{**t, "invoiced": num(t["invoiced"])} for t in top.values()],
+                key=lambda t: t["invoiced"], reverse=True)[:10],
+            "recent_invoices": [document_out(d, include_lines=False) for d in recent],
+            "upcoming": [document_out(d, include_lines=False) for d in upcoming[:20]],
+            "trend": [{"date": k, "invoiced": num(v["invoiced"]), "collected": num(v["collected"])}
+                      for k, v in sorted(trend.items())],
+            "reminder_activity": {"total": len(logs),
+                                  "sent": sum(1 for l in logs if l.email_sent),
+                                  "logged": sum(1 for l in logs if not l.email_sent)}}
+
+
+# ---------------- Reports ----------------
+def csv_response(name, rows):
+    buf = io.StringIO()
+    if rows:
+        writer = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
+        writer.writeheader(); writer.writerows(rows)
+    return Response(content=buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
+
+
+@router.get("/api/reports/{report}")
+def report(report: str, request: Request, user: User = Depends(current_user),
+           db: Session = Depends(get_db)):
+    if report == "tax" and user.role == "sales":
+        raise HTTPException(403, "Sales role has no access to tax reports")
+    if report in ("purchases", "expenses") and user.role == "sales":
+        raise HTTPException(403, "Sales role has no access to purchases")
+    params = request.query_params
+    date_from, date_to = parse_date(params.get("from")), parse_date(params.get("to"))
+    fmt = params.get("format", "json")
+    cid = user.company_id
+    rows, totals = [], {}
+
+    def in_range(d):
+        return d and (not date_from or d >= date_from) and (not date_to or d <= date_to)
+
+    if report == "sales":
+        docs = db.query(Document).filter(Document.company_id == cid,
+                                         Document.doc_type.in_(["invoice", "debit_note", "credit_note"]),
+                                         Document.status.in_(ISSUED)).all()
+        per_cur = defaultdict(lambda: {"subtotal": D(0), "tax": D(0), "total": D(0), "paid": D(0)})
+        for d in docs:
+            if not in_range(d.issue_date):
+                continue
+            sign = -1 if d.doc_type == "credit_note" else 1
+            rows.append({"number": d.number, "doc_type": d.doc_type,
+                         "customer": d.customer.name if d.customer else "",
+                         "issue_date": d.issue_date.isoformat(), "currency": d.currency,
+                         "subtotal": num(sign * D(d.subtotal)), "tax": num(sign * D(d.tax_total)),
+                         "total": num(sign * D(d.total)), "paid": num(d.paid_amount),
+                         "balance_due": num(D(d.total) - D(d.paid_amount)), "status": d.status})
+            t = per_cur[d.currency]
+            t["subtotal"] += sign * D(d.subtotal); t["tax"] += sign * D(d.tax_total)
+            t["total"] += sign * D(d.total); t["paid"] += D(d.paid_amount)
+        totals = {c: {k: num(v) for k, v in t.items()} for c, t in per_cur.items()}
+    elif report in ("purchases", "expenses"):
+        purchases = db.query(Purchase).filter_by(company_id=cid).all()
+        if report == "purchases":
+            per_cur = defaultdict(lambda: {"amount": D(0), "tax": D(0), "total": D(0)})
+            for p in purchases:
+                if not in_range(p.date):
+                    continue
+                rows.append({"number": p.number, "supplier_id": p.supplier_id,
+                             "date": p.date.isoformat() if p.date else "", "category": p.category,
+                             "currency": p.currency, "amount": num(p.amount),
+                             "tax_amount": num(p.tax_amount),
+                             "total": num(D(p.amount) + D(p.tax_amount)), "status": p.status})
+                t = per_cur[p.currency]
+                t["amount"] += D(p.amount); t["tax"] += D(p.tax_amount)
+                t["total"] += D(p.amount) + D(p.tax_amount)
+            totals = {c: {k: num(v) for k, v in t.items()} for c, t in per_cur.items()}
+        else:
+            per_cat = defaultdict(lambda: {"amount": D(0), "tax": D(0), "count": 0})
+            for p in purchases:
+                if not in_range(p.date):
+                    continue
+                t = per_cat[(p.category or "uncategorized", p.currency)]
+                t["amount"] += D(p.amount); t["tax"] += D(p.tax_amount); t["count"] += 1
+            rows = [{"category": k[0], "currency": k[1], "amount": num(v["amount"]),
+                     "tax_amount": num(v["tax"]), "total": num(v["amount"] + v["tax"]),
+                     "count": v["count"]} for k, v in sorted(per_cat.items())]
+            totals = {"total": num(sum(D(r["total"]) for r in rows))}
+    elif report in ("aging", "customer-balances"):
+        docs = db.query(Document).filter(Document.company_id == cid,
+                                         Document.doc_type == "invoice",
+                                         Document.status.in_(["issued", "sent", "partially_paid"])).all()
+        today = date.today()
+        per = defaultdict(lambda: {"customer_id": None, "customer": "", "currency": "",
+                                   "current": D(0), "days_1_30": D(0), "days_31_60": D(0),
+                                   "days_61_90": D(0), "days_90_plus": D(0), "total": D(0)})
+        for d in docs:
+            bal = D(d.total) - D(d.paid_amount)
+            if bal <= 0:
+                continue
+            key = (d.customer_id, d.currency)
+            r = per[key]
+            r.update(customer_id=d.customer_id, currency=d.currency,
+                     customer=d.customer.name if d.customer else "")
+            days = (today - d.due_date).days if d.due_date else 0
+            bucket = ("current" if days <= 0 else "days_1_30" if days <= 30 else
+                      "days_31_60" if days <= 60 else "days_61_90" if days <= 90 else "days_90_plus")
+            r[bucket] += bal; r["total"] += bal
+        rows = [{k: (num(v) if isinstance(v, type(D(0))) else v) for k, v in r.items()}
+                for r in per.values()]
+        if report == "customer-balances":
+            rows = [{"customer_id": r["customer_id"], "customer": r["customer"],
+                     "currency": r["currency"], "balance": r["total"],
+                     "overdue": num(D(str(r["total"])) - D(str(r["current"])))} for r in rows]
+        totals = {"total": num(sum(D(str(r["total"] if report == "aging" else r["balance"]))
+                                    for r in rows))}
+    elif report == "collections":
+        payments = db.query(Payment).filter_by(company_id=cid, status="completed").all()
+        per_cur = defaultdict(lambda: D(0))
+        for p in payments:
+            if not in_range(p.date):
+                continue
+            doc = db.get(Document, p.document_id)
+            cur = doc.currency if doc else ""
+            rows.append({"payment_id": p.id, "document_id": p.document_id,
+                         "number": doc.number if doc else "",
+                         "customer": doc.customer.name if doc and doc.customer else "",
+                         "date": p.date.isoformat(), "method": p.method,
+                         "reference": p.reference, "currency": cur, "amount": num(p.amount)})
+            per_cur[cur] += D(p.amount)
+        totals = {c: {"collected": num(v)} for c, v in per_cur.items()}
+    elif report == "tax":
+        docs = db.query(Document).filter(Document.company_id == cid,
+                                         Document.status.in_(ISSUED)).all()
+        per = defaultdict(lambda: {"taxable": D(0), "output_tax": D(0)})
+        for d in docs:
+            if d.doc_type not in ("invoice", "debit_note", "credit_note") or not in_range(d.issue_date):
+                continue
+            sign = -1 if d.doc_type == "credit_note" else 1
+            for ln in d.lines:
+                key = (d.currency, str(ln.tax_rate))
+                per[key]["taxable"] += sign * (D(ln.quantity) * D(ln.unit_price)
+                                                * (1 - D(ln.discount_percent) / 100))
+                per[key]["output_tax"] += sign * D(ln.quantity) * D(ln.unit_price) \
+                    * (1 - D(ln.discount_percent) / 100) * D(ln.tax_rate) / 100
+        input_tax = defaultdict(lambda: D(0))
+        for p in db.query(Purchase).filter_by(company_id=cid).all():
+            if in_range(p.date):
+                input_tax[p.currency] += D(p.tax_amount)
+        rows = [{"currency": k[0], "tax_rate": float(k[1]), "taxable": num(v["taxable"]),
+                 "output_tax": num(v["output_tax"])} for k, v in sorted(per.items())]
+        totals = {"output_tax": num(sum(v["output_tax"] for v in per.values())),
+                  "input_tax": {c: num(v) for c, v in input_tax.items()},
+                  "net_tax": num(sum(v["output_tax"] for v in per.values())
+                                 - sum(input_tax.values()))}
+    else:
+        raise HTTPException(404, "Unknown report")
+    if fmt == "csv":
+        return csv_response(report, rows)
+    return {"report": report, "rows": rows, "totals": totals}
+
+
+# ---------------- Subscription / plans ----------------
+@router.get("/api/plans")
+def plans():
+    return [{"id": pid, **p} for pid, p in PLANS.items()]
+
+
+def subscription_out(db, company):
+    today = date.today()
+    usage = {"users": db.query(User).filter_by(company_id=company.id, active=True).count(),
+             "customers": db.query(Customer).filter_by(company_id=company.id).count(),
+             "invoices_month": db.query(Document).filter(
+                 Document.company_id == company.id, Document.doc_type == "invoice",
+                 Document.created_at >= date(today.year, today.month, 1)).count()}
+    return {"plan": company.plan, "status": company.subscription_status,
+            "trial_ends": company.trial_ends.isoformat() if company.trial_ends else None,
+            "usage": usage, "limits": plan_limits(company),
+            "billing_configured": False,
+            "note": "No payment gateway is configured; plan changes are recorded only."}
+
+
+@router.get("/api/subscription")
+def subscription(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return subscription_out(db, db.get(Company, user.company_id))
+
+
+@router.post("/api/subscription/change")
+async def change_plan(request: Request, user: User = Depends(require_roles("owner", "admin")),
+                      db: Session = Depends(get_db)):
+    body = await request.json()
+    plan = body.get("plan")
+    if plan not in PLANS:
+        raise HTTPException(422, f"plan must be one of {list(PLANS)}")
+    company = db.get(Company, user.company_id)
+    company.plan = plan
+    company.subscription_status = "active" if plan != "free" else "trial"
+    audit(db, company.id, user.id, "subscription.change", "company", company.id, plan)
+    db.commit(); db.refresh(company)
+    return subscription_out(db, company)
+
+
+# ---------------- Platform admin / audit / public ----------------
+@router.get("/api/platform/tenants")
+def platform_tenants(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if not is_platform_admin(user):
+        raise HTTPException(403, "Platform admin only")
+    tenants = []
+    for c in db.query(Company).order_by(Company.id).all():
+        tenants.append({"id": c.id, "name": c.name, "slug": c.slug, "country": c.country,
+                        "plan": c.plan, "subscription_status": c.subscription_status,
+                        "users": db.query(User).filter_by(company_id=c.id).count(),
+                        "created_at": c.created_at.isoformat() if c.created_at else None})
+    return {"tenants": tenants, "count": len(tenants)}
+
+
+@router.get("/api/audit-logs")
+def audit_logs(limit: int = 200, offset: int = 0, user: User = Depends(current_user),
+               db: Session = Depends(get_db)):
+    q = db.query(AuditLog).filter_by(company_id=user.company_id)
+    return [{"id": a.id, "user_id": a.user_id, "action": a.action, "entity": a.entity,
+             "entity_id": a.entity_id, "detail": a.detail,
+             "created_at": a.created_at.isoformat() if a.created_at else None}
+            for a in paginate(q.order_by(AuditLog.id.desc()), limit, offset)]
+
+
+def public_doc(db, token):
+    doc = db.query(Document).filter_by(public_token=token).first()
+    if not doc or doc.status in ("draft", "cancelled"):
+        raise HTTPException(404, "Not found")
+    return doc
+
+
+@router.get("/api/public/invoices/{token}")
+def public_invoice(token: str, db: Session = Depends(get_db)):
+    doc = public_doc(db, token)
+    company = db.get(Company, doc.company_id)
+    out = document_out(doc)
+    out.pop("public_token", None)
+    return {"document": out, "company": {"name": company.name, "logo_url": company.logo_url,
+                                         "brand_color": company.brand_color,
+                                         "tax_id": company.tax_id, "email": company.email,
+                                         "phone": company.phone, "address": company.address},
+            "customer": {"name": doc.customer.name if doc.customer else None}}
+
+
+@router.get("/api/public/invoices/{token}/pdf")
+def public_pdf(token: str, db: Session = Depends(get_db)):
+    doc = public_doc(db, token)
+    data = document_pdf(db.get(Company, doc.company_id), doc)
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{doc.number}.pdf"'})

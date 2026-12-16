@@ -1,0 +1,406 @@
+from datetime import date, timedelta
+from xml.etree import ElementTree as ET
+from conftest import make_customer, make_invoice, register
+
+
+def test_health(client):
+    assert client.get("/health").json()["status"] == "ok"
+
+
+def test_register_login_me_and_slug(client):
+    o = register(client, slug="my-shop", company_name="My Shop")
+    assert o["company"]["slug"] == "my-shop"
+    assert o["user"]["role"] == "owner"
+    r = client.post("/api/auth/login", json={"email": o["email"], "password": "password123"})
+    assert r.status_code == 200 and r.json()["access_token"]
+    assert client.post("/api/auth/login",
+                       json={"email": o["email"], "password": "wrong-pass"}).status_code == 401
+    me = client.get("/api/auth/me", headers=o["headers"]).json()
+    assert me["company"]["slug"] == "my-shop"
+    check = client.get("/api/workspaces/check-slug", params={"slug": "my-shop"}).json()
+    assert check["available"] is False
+    assert client.get("/api/workspaces/check-slug",
+                      params={"slug": "admin"}).json()["available"] is False
+    assert client.get("/api/workspaces/check-slug",
+                      params={"slug": "free-slug"}).json()["available"] is True
+    dup = client.post("/api/auth/register", json={
+        "email": o["email"], "password": "password123", "name": "X", "company_name": "Y"})
+    assert dup.status_code == 409
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_password_reset_flow(client, db):
+    from app.models import EmailLog
+    o = register(client)
+    r = client.post("/api/auth/forgot-password", json={"email": o["email"]})
+    assert r.status_code == 200 and r.json()["email_sent"] is False  # SMTP unconfigured, honest
+    log = db.query(EmailLog).filter_by(kind="password_reset").first()
+    token = log.body.split(": ")[-1].strip()
+    assert client.post("/api/auth/reset-password",
+                       json={"token": token, "password": "newpassword1"}).status_code == 200
+    # token single-use
+    assert client.post("/api/auth/reset-password",
+                       json={"token": token, "password": "newpassword2"}).status_code == 400
+    assert client.post("/api/auth/login",
+                       json={"email": o["email"], "password": "newpassword1"}).status_code == 200
+
+
+def test_tenant_isolation_idor(client):
+    a, b = register(client), register(client)
+    cust = make_customer(client, a["headers"])
+    doc = make_invoice(client, a["headers"], cust["id"])
+    for path in (f"/api/customers/{cust['id']}", f"/api/documents/{doc['id']}",
+                 f"/api/documents/{doc['id']}/pdf", f"/api/documents/{doc['id']}/ubl"):
+        assert client.get(path, headers=b["headers"]).status_code == 404, path
+    assert client.patch(f"/api/customers/{cust['id']}", headers=b["headers"],
+                        json={"name": "Hacked"}).status_code == 404
+    assert client.delete(f"/api/customers/{cust['id']}", headers=b["headers"]).status_code == 404
+    assert client.get("/api/customers", headers=b["headers"]).json() == []
+    # cannot attach another tenant's customer to a document
+    r = client.post("/api/documents", headers=b["headers"], json={
+        "doc_type": "invoice", "customer_id": cust["id"],
+        "lines": [{"description": "x", "quantity": 1, "unit_price": 1}]})
+    assert r.status_code == 404
+    # payment against other tenant's document
+    assert client.post("/api/payments", headers=b["headers"],
+                       json={"document_id": doc["id"], "amount": 1}).status_code == 404
+
+
+def test_company_and_branding(client, owner):
+    r = client.patch("/api/company", headers=owner["headers"],
+                     json={"brand_color": "#ff0000", "tax_id": "TAX1", "invoice_prefix": "ACME"})
+    assert r.status_code == 200 and r.json()["invoice_prefix"] == "ACME"
+    branding = client.get("/api/company/branding", headers=owner["headers"]).json()
+    assert branding["brand_color"] == "#ff0000"
+
+
+def test_crud_customers_suppliers_catalog(client, owner):
+    h = owner["headers"]
+    cust = make_customer(client, h, credit_limit=5000, payment_terms_days=14)
+    assert cust["balance"] == 0 and cust["credit_limit"] == 5000
+    r = client.patch(f"/api/customers/{cust['id']}", headers=h, json={"notes": "vip"})
+    assert r.json()["notes"] == "vip"
+    sup = client.post("/api/suppliers", headers=h, json={"name": "Supplier 1"}).json()
+    assert client.get(f"/api/suppliers/{sup['id']}", headers=h).status_code == 200
+    item = client.post("/api/catalog", headers=h, json={
+        "name": "Consulting", "sku": "C1", "price": 50, "tax_rate": 5, "type": "service"})
+    assert item.status_code == 201 and item.json()["price"] == 50
+    assert client.delete(f"/api/catalog/{item.json()['id']}", headers=h).json()["ok"]
+    assert client.delete(f"/api/suppliers/{sup['id']}", headers=h).json()["ok"]
+
+
+def test_calculations_tax_discount_shipping(client, owner):
+    h = owner["headers"]
+    doc = make_invoice(client, h, issue=False, discount_percent=10, shipping=20, lines=[
+        {"description": "A", "quantity": 2, "unit_price": 100, "tax_rate": 10,
+         "discount_percent": 0},
+        {"description": "B", "quantity": 1, "unit_price": 50, "tax_rate": 0,
+         "discount_percent": 20}])
+    # subtotal 200+40=240; doc discount 10% -> 216; tax 200*.9*.10=18; total 216+18+20=254
+    assert doc["subtotal"] == 240 and doc["tax_total"] == 18 and doc["total"] == 254
+
+
+def test_tax_inclusive_and_reverse_charge(client, owner):
+    h = owner["headers"]
+    client.put("/api/tax/settings", headers=h,
+               json={"tax_inclusive": True, "rates": [{"name": "VAT", "rate": 10}]})
+    doc = make_invoice(client, h, issue=False, lines=[
+        {"description": "A", "quantity": 1, "unit_price": 110, "tax_rate": 10}])
+    assert doc["subtotal"] == 100 and doc["tax_total"] == 10 and doc["total"] == 110
+    client.put("/api/tax/settings", headers=h,
+               json={"tax_inclusive": False, "reverse_charge": True})
+    doc2 = make_invoice(client, h, issue=False, lines=[
+        {"description": "A", "quantity": 1, "unit_price": 100, "tax_rate": 10}])
+    assert doc2["tax_total"] == 0 and doc2["total"] == 100
+
+
+def test_numbering_sequences_per_type_and_company(client):
+    a, b = register(client), register(client)
+    i1 = make_invoice(client, a["headers"])
+    i2 = make_invoice(client, a["headers"])
+    q = client.post("/api/documents", headers=a["headers"], json={
+        "doc_type": "quotation", "lines": [{"description": "x", "quantity": 1, "unit_price": 1}]})
+    q = client.post(f"/api/documents/{q.json()['id']}/issue", headers=a["headers"]).json()
+    other = make_invoice(client, b["headers"])
+    assert i1["number"].endswith("-0001") and i2["number"].endswith("-0002")
+    assert q["number"].startswith("QUO-") and q["number"].endswith("-0001")
+    assert other["number"].endswith("-0001")  # independent sequence per company
+    # issue is idempotent
+    again = client.post(f"/api/documents/{i1['id']}/issue", headers=a["headers"]).json()
+    assert again["number"] == i1["number"]
+
+
+def test_issued_immutable_and_credit_note_path(client, owner):
+    h = owner["headers"]
+    cust = make_customer(client, h)
+    doc = make_invoice(client, h, cust["id"])
+    r = client.patch(f"/api/documents/{doc['id']}", headers=h, json={"shipping": 99})
+    assert r.status_code == 409
+    r = client.patch(f"/api/documents/{doc['id']}", headers=h, json={"notes": "ok"})
+    assert r.status_code == 200
+    assert client.delete(f"/api/documents/{doc['id']}", headers=h).status_code == 409
+    cn = client.post(f"/api/documents/{doc['id']}/convert", headers=h,
+                     json={"target_type": "credit_note"})
+    assert cn.status_code == 201 and cn.json()["doc_type"] == "credit_note"
+    assert cn.json()["source_document_id"] == doc["id"]
+
+
+def test_duplicate_and_convert_quotation(client, owner):
+    h = owner["headers"]
+    q = client.post("/api/documents", headers=h, json={
+        "doc_type": "quotation",
+        "lines": [{"description": "x", "quantity": 3, "unit_price": 10}]}).json()
+    inv = client.post(f"/api/documents/{q['id']}/convert", headers=h,
+                      json={"target_type": "invoice"}).json()
+    assert inv["doc_type"] == "invoice" and inv["total"] == 30 and inv["status"] == "draft"
+    dup = client.post(f"/api/documents/{inv['id']}/duplicate", headers=h).json()
+    assert dup["id"] != inv["id"] and dup["total"] == 30
+
+
+def test_payments_partial_overpay_refund(client, owner):
+    h = owner["headers"]
+    cust = make_customer(client, h)
+    doc = make_invoice(client, h, cust["id"])  # total 110
+    assert client.post("/api/payments", headers=h,
+                       json={"document_id": doc["id"], "amount": 200}).status_code == 422
+    p = client.post("/api/payments", headers=h,
+                    json={"document_id": doc["id"], "amount": 40, "method": "cash"})
+    assert p.status_code == 201
+    assert p.json()["document"]["status"] == "partially_paid"
+    assert p.json()["document"]["balance_due"] == 70
+    detail = client.get(f"/api/customers/{cust['id']}", headers=h).json()
+    assert detail["outstanding"] == 70
+    p2 = client.post("/api/payments", headers=h,
+                     json={"document_id": doc["id"], "amount": 70}).json()
+    assert p2["document"]["status"] == "paid"
+    refund = client.post(f"/api/payments/{p2['id']}/refund", headers=h)
+    assert refund.json()["status"] == "refunded"
+    assert refund.json()["document"]["status"] == "partially_paid"
+    assert client.post(f"/api/payments/{p2['id']}/refund", headers=h).status_code == 409
+
+
+def test_send_records_log_honest_email(client, owner):
+    h = owner["headers"]
+    cust = make_customer(client, h)
+    doc = make_invoice(client, h, cust["id"], issue=False)
+    r = client.post(f"/api/documents/{doc['id']}/send", headers=h, json={})
+    assert r.status_code == 200
+    assert r.json()["email_sent"] is False  # SMTP unconfigured
+    assert r.json()["document"]["status"] == "sent"
+    assert r.json()["document"]["number"]  # auto-issued on send
+
+
+def test_pdf_and_ubl_and_public_portal(client, owner):
+    h = owner["headers"]
+    cust = make_customer(client, h, tax_id="CUST-TAX")
+    doc = make_invoice(client, h, cust["id"])
+    pdf = client.get(f"/api/documents/{doc['id']}/pdf", headers=h)
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    ubl = client.get(f"/api/documents/{doc['id']}/ubl", headers=h)
+    root = ET.fromstring(ubl.content)  # well-formed
+    assert root.tag.endswith("Invoice")
+    pub = client.get(f"/api/public/invoices/{doc['public_token']}")
+    assert pub.status_code == 200 and pub.json()["document"]["number"] == doc["number"]
+    assert "public_token" not in pub.json()["document"]
+    assert client.get(f"/api/public/invoices/{doc['public_token']}/pdf").content.startswith(b"%PDF")
+    assert client.get("/api/public/invoices/not-a-token").status_code == 404
+    draft = make_invoice(client, h, cust["id"], issue=False)
+    assert client.get(f"/api/public/invoices/{draft['public_token']}").status_code == 404
+
+
+def test_purchases_and_pay(client, owner):
+    h = owner["headers"]
+    sup = client.post("/api/suppliers", headers=h, json={"name": "S"}).json()
+    p = client.post("/api/purchases", headers=h, json={
+        "supplier_id": sup["id"], "number": "P1", "amount": 100, "tax_amount": 10,
+        "category": "rent"}).json()
+    assert p["total"] == 110 and p["status"] == "unpaid"
+    paid = client.post(f"/api/purchases/{p['id']}/pay", headers=h, json={"amount": 50}).json()
+    assert paid["status"] == "partially_paid" and paid["balance_due"] == 60
+    paid = client.post(f"/api/purchases/{p['id']}/pay", headers=h, json={}).json()
+    assert paid["status"] == "paid"
+
+
+def test_reminders_dedupe(client, owner):
+    h = owner["headers"]
+    cust = make_customer(client, h)
+    today = date.today()
+    make_invoice(client, h, cust["id"], due_date=today.isoformat())
+    client.put("/api/reminders/settings", headers=h,
+               json={"enabled": True, "offsets_days": [0], "channel": "email",
+                     "templates": {"en": "Pay {number} {amount} by {due_date}"}})
+    first = client.post("/api/reminders/run", headers=h).json()
+    second = client.post("/api/reminders/run", headers=h).json()
+    assert first["created"] == 1 and second["created"] == 0
+    logs = client.get("/api/reminders/logs", headers=h).json()
+    assert len(logs) == 1 and logs[0]["email_sent"] is False
+    # manual remind same day also dedupes against offset 0
+    doc_id = logs[0]["document_id"]
+    r = client.post(f"/api/documents/{doc_id}/remind", headers=h).json()
+    assert r["created"] is False
+
+
+def test_recurring_run_idempotent(client, owner):
+    h = owner["headers"]
+    cust = make_customer(client, h)
+    rec = client.post("/api/recurring", headers=h, json={
+        "customer_id": cust["id"], "interval": "monthly",
+        "next_date": date.today().isoformat(), "auto_issue": True,
+        "lines": [{"description": "Subscription", "quantity": 1, "unit_price": 30,
+                   "tax_rate": 0}]}).json()
+    first = client.post(f"/api/recurring/{rec['id']}/run", headers=h)
+    assert first.status_code == 201 and first.json()["created"] is True
+    assert first.json()["document"]["status"] == "issued"
+    second = client.post(f"/api/recurring/{rec['id']}/run", headers=h).json()
+    assert second["created"] is False
+    assert second["document"]["id"] == first.json()["document"]["id"]
+    assert len(client.get("/api/documents", headers=h).json()) == 1
+
+
+def invite_and_accept(client, owner_headers, email, role):
+    inv = client.post("/api/team/invite", headers=owner_headers,
+                      json={"email": email, "role": role})
+    assert inv.status_code == 201, inv.text
+    acc = client.post("/api/team/accept", json={
+        "token": inv.json()["invite_token"], "password": "password123", "name": role})
+    assert acc.status_code == 201, acc.text
+    return {"Authorization": f"Bearer {acc.json()['access_token']}"}
+
+
+def test_rbac_roles(client, owner):
+    h = owner["headers"]
+    client.post("/api/subscription/change", headers=h, json={"plan": "pro"})
+    cust = make_customer(client, h)
+    doc = make_invoice(client, h, cust["id"])
+    ro = invite_and_accept(client, h, "ro@test.com", "read_only")
+    assert client.get("/api/documents", headers=ro).status_code == 200
+    assert client.post("/api/customers", headers=ro, json={"name": "X"}).status_code == 403
+    assert client.post("/api/payments", headers=ro,
+                       json={"document_id": doc["id"], "amount": 1}).status_code == 403
+    sales = invite_and_accept(client, h, "sales@test.com", "sales")
+    assert client.get("/api/purchases", headers=sales).status_code == 403
+    assert client.post("/api/purchases", headers=sales, json={"amount": 1}).status_code == 403
+    assert client.get("/api/reports/tax", headers=sales).status_code == 403
+    assert client.get("/api/tax/settings", headers=sales).status_code == 403
+    assert client.post("/api/customers", headers=sales, json={"name": "Lead"}).status_code == 201
+    acct = invite_and_accept(client, h, "acct@test.com", "accountant")
+    assert client.get("/api/purchases", headers=acct).status_code == 200
+    assert client.get("/api/reports/tax", headers=acct).status_code == 200
+    # non-admin cannot invite
+    assert client.post("/api/team/invite", headers=sales,
+                       json={"email": "x@test.com", "role": "sales"}).status_code == 403
+    team = client.get("/api/team", headers=h).json()
+    assert len(team["members"]) == 4
+
+
+def test_analytics_per_currency(client, owner):
+    h = owner["headers"]
+    cust = make_customer(client, h)
+    usd = make_invoice(client, h, cust["id"], currency="USD")  # 110
+    eur = make_invoice(client, h, cust["id"], currency="EUR",
+                       lines=[{"description": "x", "quantity": 1, "unit_price": 50,
+                               "tax_rate": 0}],
+                       due_date=(date.today() - timedelta(days=5)).isoformat())
+    client.post("/api/payments", headers=h, json={"document_id": usd["id"], "amount": 110})
+    s = client.get("/api/analytics/summary", headers=h).json()
+    assert s["currencies"]["USD"]["invoiced"] == 110
+    assert s["currencies"]["USD"]["collected"] == 110
+    assert s["currencies"]["USD"]["collection_rate"] == 100
+    assert s["currencies"]["EUR"]["outstanding"] == 50
+    assert s["currencies"]["EUR"]["overdue"] == 50
+    assert s["top_customers"] and s["trend"] and s["recent_invoices"]
+    assert "reminder_activity" in s
+    # overdue status surfaces on the document itself
+    assert client.get(f"/api/documents/{eur['id']}", headers=h).json()["status"] == "overdue"
+
+
+def test_reports_and_csv(client, owner):
+    h = owner["headers"]
+    cust = make_customer(client, h)
+    doc = make_invoice(client, h, cust["id"],
+                       due_date=(date.today() - timedelta(days=40)).isoformat())
+    client.post("/api/payments", headers=h, json={"document_id": doc["id"], "amount": 10})
+    client.post("/api/purchases", headers=h,
+                json={"amount": 20, "tax_amount": 2, "category": "rent"})
+    for name in ("sales", "purchases", "aging", "customer-balances",
+                 "collections", "tax", "expenses"):
+        r = client.get(f"/api/reports/{name}", headers=h)
+        assert r.status_code == 200, name
+        assert "rows" in r.json() and "totals" in r.json()
+    aging = client.get("/api/reports/aging", headers=h).json()
+    assert aging["rows"][0]["days_31_60"] == 100
+    tax = client.get("/api/reports/tax", headers=h).json()
+    assert tax["totals"]["output_tax"] == 10 and tax["totals"]["net_tax"] == 8
+    csv_r = client.get("/api/reports/sales", headers=h, params={"format": "csv"})
+    assert "text/csv" in csv_r.headers["content-type"] and doc["number"] in csv_r.text
+    assert client.get("/api/reports/nope", headers=h).status_code == 404
+
+
+def test_tax_compliance_status(client, owner):
+    h = owner["headers"]
+    status = client.get("/api/compliance/status", headers=h).json()
+    assert status["completeness"] < 100 and "company_tax_id" in status["missing"]
+    assert status["submissions"] == []
+    assert status["adapters"][0]["submits_to_government"] is False
+    client.patch("/api/company", headers=h,
+                 json={"tax_id": "T1", "address": "Street", "country": "AE"})
+    client.put("/api/tax/settings", headers=h,
+               json={"country": "AE", "tax_id": "T1", "rates": [{"name": "VAT", "rate": 5}]})
+    assert client.get("/api/compliance/status", headers=h).json()["completeness"] == 100
+
+
+def test_subscription_limits_and_change(client, owner):
+    h = owner["headers"]
+    sub = client.get("/api/subscription", headers=h).json()
+    assert sub["plan"] == "free" and sub["limits"]["customers"] == 20
+    assert sub["billing_configured"] is False
+    plans = client.get("/api/plans").json()
+    assert {p["id"] for p in plans} >= {"free", "pro"}
+    for i in range(20):
+        make_customer(client, h, name=f"C{i}")
+    r = client.post("/api/customers", headers=h, json={"name": "One too many"})
+    assert r.status_code == 402
+    changed = client.post("/api/subscription/change", headers=h, json={"plan": "pro"})
+    assert changed.json()["plan"] == "pro"
+    assert client.post("/api/customers", headers=h, json={"name": "Now ok"}).status_code == 201
+
+
+def test_invoice_monthly_limit(client, owner):
+    h = owner["headers"]
+    for _ in range(10):
+        make_invoice(client, h, issue=False)
+    r = client.post("/api/documents", headers=h, json={
+        "doc_type": "invoice", "lines": [{"description": "x", "quantity": 1, "unit_price": 1}]})
+    assert r.status_code == 402
+
+
+def test_platform_admin(client):
+    admin = register(client, email="platform@test.com")
+    register(client)
+    r = client.get("/api/platform/tenants", headers=admin["headers"])
+    assert r.status_code == 200 and r.json()["count"] == 2
+    assert "total" not in str(r.json()["tenants"][0])  # no tenant financial detail
+    normal = register(client)
+    assert client.get("/api/platform/tenants", headers=normal["headers"]).status_code == 403
+
+
+def test_audit_logs(client, owner):
+    h = owner["headers"]
+    make_customer(client, h)
+    logs = client.get("/api/audit-logs", headers=h).json()
+    actions = {l["action"] for l in logs}
+    assert "auth.register" in actions and "customers.create" in actions
+
+
+def test_hostname_tenant_resolution(client):
+    o = register(client, slug="acme-workspace")
+    slug = o["company"]["slug"]
+    ok = client.get("/api/auth/me", headers={**o["headers"], "Host": f"{slug}.localhost"})
+    assert ok.status_code == 200
+    missing = client.get("/api/auth/me",
+                         headers={**o["headers"], "Host": "no-such-tenant.localhost"})
+    assert missing.status_code == 404
+    other = register(client)
+    mismatch = client.get("/api/auth/me",
+                          headers={**other["headers"], "Host": f"{slug}.localhost"})
+    assert mismatch.status_code == 403

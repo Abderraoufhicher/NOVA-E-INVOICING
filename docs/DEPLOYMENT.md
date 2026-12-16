@@ -1,0 +1,3 @@
+# Deployment
+Env: DATABASE_URL (PostgreSQL), SECRET_KEY, BASE_DOMAIN (workspace subdomains {slug}.BASE_DOMAIN), CORS_ORIGINS, SMTP_* (optional), PLATFORM_ADMIN_EMAILS. See backend/.env.example, frontend/.env.example.
+Wildcard DNS: *.BASE_DOMAIN -> app host; wildcard TLS cert required. Migrations never auto-run at startup; run `alembic upgrade head` explicitly with backup. Email: configure SMTP + SPF/DKIM/DMARC for sender domain; branded sender identities are configuration, not hosted mailboxes. Payments: implement provider adapter with keys + webhooks; sandbox never charges. Backups: pg_dump scheduled + restore test.

@@ -1,0 +1,118 @@
+from datetime import date
+from .config import PLATFORM_ADMIN_EMAILS
+from .models import Document
+from .services import D, effective_status, num
+
+
+def company_out(c):
+    return {"id": c.id, "name": c.name, "slug": c.slug, "logo_url": c.logo_url or "",
+            "brand_color": c.brand_color, "country": c.country, "currency": c.currency,
+            "language": c.language, "tax_id": c.tax_id, "address": c.address,
+            "email": c.email, "phone": c.phone, "invoice_prefix": c.invoice_prefix,
+            "default_tax_rate": num(c.default_tax_rate), "timezone": c.timezone,
+            "plan": c.plan, "subscription_status": c.subscription_status,
+            "trial_ends": c.trial_ends.isoformat() if c.trial_ends else None,
+            "created_at": c.created_at.isoformat() if c.created_at else None}
+
+
+def user_out(u):
+    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role,
+            "company_id": u.company_id, "active": bool(u.active),
+            "is_platform_admin": u.email.lower() in PLATFORM_ADMIN_EMAILS,
+            "created_at": u.created_at.isoformat() if u.created_at else None}
+
+
+def _balance(db, company_id, customer_id=None, supplier_id=None):
+    q = db.query(Document).filter(Document.company_id == company_id,
+                                  Document.status.in_(["issued", "sent", "partially_paid"]))
+    if customer_id:
+        q = q.filter(Document.customer_id == customer_id)
+    if supplier_id:
+        q = q.filter(Document.supplier_id == supplier_id)
+    outstanding = overdue = D(0)
+    for d in q.all():
+        bal = D(d.total) - D(d.paid_amount)
+        if bal > 0:
+            outstanding += bal
+            if d.due_date and d.due_date < date.today():
+                overdue += bal
+    return num(outstanding), num(overdue)
+
+
+def customer_out(db, c):
+    outstanding, overdue = _balance(db, c.company_id, customer_id=c.id)
+    return {"id": c.id, "company_id": c.company_id, "name": c.name, "email": c.email,
+            "phone": c.phone, "tax_id": c.tax_id, "address": c.address,
+            "language": c.language, "currency": c.currency,
+            "payment_terms_days": c.payment_terms_days, "credit_limit": num(c.credit_limit),
+            "notes": c.notes, "balance": outstanding, "outstanding": outstanding,
+            "overdue": overdue,
+            "created_at": c.created_at.isoformat() if c.created_at else None}
+
+
+def supplier_out(db, s):
+    outstanding, overdue = _balance(db, s.company_id, supplier_id=s.id)
+    return {"id": s.id, "company_id": s.company_id, "name": s.name, "email": s.email,
+            "phone": s.phone, "tax_id": s.tax_id, "address": s.address,
+            "language": s.language, "currency": s.currency,
+            "payment_terms_days": s.payment_terms_days, "credit_limit": num(s.credit_limit),
+            "notes": s.notes, "balance": outstanding, "outstanding": outstanding,
+            "overdue": overdue,
+            "created_at": s.created_at.isoformat() if s.created_at else None}
+
+
+def catalog_out(i):
+    return {"id": i.id, "company_id": i.company_id, "name": i.name, "sku": i.sku,
+            "description": i.description, "unit": i.unit, "price": num(i.price),
+            "tax_rate": num(i.tax_rate), "category": i.category,
+            "active": bool(i.active), "type": i.type}
+
+
+def line_out(ln):
+    return {"id": ln.id, "catalog_item_id": ln.catalog_item_id,
+            "description": ln.description, "quantity": float(D(ln.quantity)),
+            "unit_price": num(ln.unit_price), "tax_rate": num(ln.tax_rate),
+            "discount_percent": num(ln.discount_percent), "line_total": num(ln.line_total)}
+
+
+def document_out(d, include_lines=True):
+    out = {"id": d.id, "company_id": d.company_id, "doc_type": d.doc_type,
+           "number": d.number, "customer_id": d.customer_id, "supplier_id": d.supplier_id,
+           "source_document_id": d.source_document_id, "recurring_id": d.recurring_id,
+           "customer_name": d.customer.name if d.customer else None,
+           "supplier_name": d.supplier.name if d.supplier else None,
+           "issue_date": d.issue_date.isoformat() if d.issue_date else None,
+           "due_date": d.due_date.isoformat() if d.due_date else None,
+           "currency": d.currency, "language": d.language,
+           "status": effective_status(d),
+           "discount_percent": num(d.discount_percent), "shipping": num(d.shipping),
+           "notes": d.notes, "subtotal": num(d.subtotal), "tax_total": num(d.tax_total),
+           "total": num(d.total), "paid_amount": num(d.paid_amount),
+           "balance_due": num(D(d.total) - D(d.paid_amount)),
+           "public_token": d.public_token,
+           "issued_at": d.issued_at.isoformat() if d.issued_at else None,
+           "created_at": d.created_at.isoformat() if d.created_at else None,
+           "updated_at": d.updated_at.isoformat() if d.updated_at else None}
+    if include_lines:
+        out["lines"] = [line_out(ln) for ln in d.lines]
+    return out
+
+
+def purchase_out(p):
+    return {"id": p.id, "company_id": p.company_id, "supplier_id": p.supplier_id,
+            "number": p.number, "date": p.date.isoformat() if p.date else None,
+            "due_date": p.due_date.isoformat() if p.due_date else None,
+            "amount": num(p.amount), "tax_amount": num(p.tax_amount),
+            "total": num(D(p.amount) + D(p.tax_amount)),
+            "currency": p.currency, "category": p.category, "status": p.status,
+            "paid_amount": num(p.paid_amount),
+            "balance_due": num(D(p.amount) + D(p.tax_amount) - D(p.paid_amount)),
+            "notes": p.notes}
+
+
+def payment_out(p):
+    return {"id": p.id, "company_id": p.company_id, "document_id": p.document_id,
+            "amount": num(p.amount), "method": p.method,
+            "date": p.date.isoformat() if p.date else None,
+            "reference": p.reference, "notes": p.notes, "status": p.status,
+            "created_at": p.created_at.isoformat() if p.created_at else None}
