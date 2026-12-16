@@ -702,7 +702,8 @@ function DocumentEditor({ id }) {
           <div className="form-grid">
             <Field label={t('docType')}>
               <select value={doc.doc_type} onChange={(e) => set('doc_type', e.target.value)}>
-                {DOC_TYPES.map((dt) => <option key={dt} value={dt}>{t(`doc_${dt}`)}</option>)}
+                {DOC_TYPES.filter((dt) => !isNew || !['credit_note', 'debit_note'].includes(dt))
+                  .map((dt) => <option key={dt} value={dt}>{t(`doc_${dt}`)}</option>)}
               </select>
             </Field>
             <Field label={t('customer')}>
