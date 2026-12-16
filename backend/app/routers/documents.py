@@ -262,6 +262,14 @@ async def patch_document(doc_id: int, request: Request, user: User = Depends(req
         if body.get("status") == "cancelled":
             if D(doc.paid_amount) > 0:
                 raise HTTPException(409, "Cannot cancel a document with payments; refund first")
+            issued_adjustment = db.query(Document.id).filter(
+                Document.company_id == user.company_id,
+                Document.source_document_id == doc.id,
+                Document.doc_type.in_(("credit_note", "debit_note")),
+                Document.status.notin_(("draft", "cancelled")),
+            ).first()
+            if issued_adjustment:
+                raise HTTPException(409, "Cannot cancel an invoice with issued credit or debit notes")
             doc.status = "cancelled"
         elif "status" in body and body["status"] != doc.status:
             raise HTTPException(409, "Status changes happen via issue/send/pay actions")
