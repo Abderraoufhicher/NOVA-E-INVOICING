@@ -185,7 +185,7 @@ def document_pdf(company, doc):
     align = TA_RIGHT if rtl else TA_LEFT
     labels = {
         "en": {
-            "invoice": "Invoice", "credit_note": "Credit note", "company": "Company",
+            "invoice": "Invoice", "credit_note": "Credit note", "company": "Company", "supplier": "Supplier",
             "tax_id": "Tax ID", "number": "Document number", "issue": "Issue date",
             "due": "Due date", "status": "Status", "currency": "Currency",
             "customer": "Billed to", "description": "Description", "quantity": "Qty",
@@ -195,7 +195,7 @@ def document_pdf(company, doc):
             "balance": "Balance due", "refunded": "Refunded", "notes": "Notes", "draft": "Draft",
         },
         "ar": {
-            "invoice": "فاتورة", "credit_note": "إشعار دائن", "company": "الشركة",
+            "invoice": "فاتورة", "credit_note": "إشعار دائن", "company": "الشركة", "supplier": "المورد",
             "tax_id": "الرقم الضريبي", "number": "رقم المستند", "issue": "تاريخ الإصدار",
             "due": "تاريخ الاستحقاق", "status": "الحالة", "currency": "العملة",
             "customer": "فاتورة إلى", "description": "الوصف", "quantity": "الكمية",
@@ -205,7 +205,7 @@ def document_pdf(company, doc):
             "balance": "الرصيد المستحق", "refunded": "المبلغ المسترد", "notes": "ملاحظات", "draft": "مسودة",
         },
         "fr": {
-            "invoice": "Facture", "credit_note": "Avoir", "company": "Entreprise",
+            "invoice": "Facture", "credit_note": "Avoir", "company": "Entreprise", "supplier": "Fournisseur",
             "tax_id": "Identifiant fiscal", "number": "Numéro du document", "issue": "Date d’émission",
             "due": "Date d’échéance", "status": "Statut", "currency": "Devise",
             "customer": "Facturé à", "description": "Description", "quantity": "Qté",
@@ -243,6 +243,13 @@ def document_pdf(company, doc):
 
     title_key = "credit_note" if doc.doc_type == "credit_note" else "invoice"
     title = f"{words[title_key]} {doc.number or words['draft']}"
+    purchase_document = bool(doc.supplier_id and not doc.customer_id)
+    supplier = doc.supplier if purchase_document else None
+    recipient_name = company.name if purchase_document else (doc.customer.name if doc.customer else "")
+    recipient_tax_id = company.tax_id if purchase_document else (doc.customer.tax_id if doc.customer else "")
+    recipient_address = company.address if purchase_document else (doc.customer.address if doc.customer else "")
+    issuer_name = supplier.name if supplier else company.name
+    issuer_tax_id = supplier.tax_id if supplier else company.tax_id
     buffer = BytesIO()
     pdf = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=38, leftMargin=38,
                             topMargin=42, bottomMargin=42, title=title,
@@ -253,8 +260,8 @@ def document_pdf(company, doc):
     ]
 
     metadata = [
-        [para(words["company"], bold), para(company.name or "—")],
-        [para(words["tax_id"], bold), para(company.tax_id or "—")],
+        [para(words["supplier"] if purchase_document else words["company"], bold), para(issuer_name or "—")],
+        [para(words["tax_id"], bold), para(issuer_tax_id or "—")],
         [para(words["number"], bold), para(doc.number or words["draft"])],
         [para(words["issue"], bold), para(display_date(doc.issue_date))],
         [para(words["due"], bold), para(display_date(doc.due_date))],
@@ -272,15 +279,15 @@ def document_pdf(company, doc):
     ]))
     story.extend([info, Spacer(1, 14)])
 
-    if doc.customer:
-        story.extend([para(words["customer"], section), para(doc.customer.name), Spacer(1, 8)])
+    if recipient_name:
+        story.extend([para(words["customer"], section), para(recipient_name), Spacer(1, 8)])
         customer_meta = []
-        if doc.customer.tax_id:
-            customer_meta.append([para(words["tax_id"], bold), para(doc.customer.tax_id)])
-        if doc.customer.address:
+        if recipient_tax_id:
+            customer_meta.append([para(words["tax_id"], bold), para(recipient_tax_id)])
+        if recipient_address:
             customer_meta.append([para("Address" if language not in ("ar", "fr") else
                                        ("العنوان" if language == "ar" else "Adresse"), bold),
-                                  para(doc.customer.address)])
+                                  para(recipient_address)])
         if rtl:
             customer_meta = [list(reversed(row)) for row in customer_meta]
         if customer_meta:
