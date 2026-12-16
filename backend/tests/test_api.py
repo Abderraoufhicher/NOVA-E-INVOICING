@@ -862,6 +862,7 @@ def test_tax_compliance_status(client, owner):
         {"rates": [{"name": "VAT", "rate": "NaN"}]},
         {"rates": [{"name": "VAT", "rate": 5}, {"name": "vat", "rate": 7}]},
         {"required_fields": [""]},
+        {"required_fields": ["unknown_field"]},
         {"tax_inclusive": "false"},
     ]
     for payload in invalid_settings:
@@ -869,8 +870,12 @@ def test_tax_compliance_status(client, owner):
     client.patch("/api/company", headers=h,
                  json={"tax_id": "T1", "address": "Street", "country": "AE"})
     client.put("/api/tax/settings", headers=h,
-               json={"country": "AE", "tax_id": "T1", "rates": [{"name": "VAT", "rate": 5}]})
-    assert client.get("/api/compliance/status", headers=h).json()["completeness"] == 100
+               json={"country": "AE", "tax_id": "T1", "rates": [{"name": "VAT", "rate": 5}],
+                     "required_fields": ["company_email"]})
+    compliance = client.get("/api/compliance/status", headers=h).json()
+    assert compliance["completeness"] == 100
+    assert any("required field is missing: company_email" in item["error"]
+               for item in compliance["validation_errors"])
 
 
 def test_subscription_limits_and_change(client, owner):
