@@ -770,7 +770,9 @@ function DocumentEditor({ id }) {
           <div className="card totals-box">
             <h3 style={{ margin: '0 0 8px' }}>{t('previewTitle')}</h3>
             <div className="row"><span className="muted">{t('subtotal')}</span><span className="num">{fmtMoney(locale, totals.subtotal, doc.currency)}</span></div>
+            {totals.discount_total > 0 && <div className="row"><span className="muted">{t('discount')}</span><span className="num">{fmtMoney(locale, -totals.discount_total, doc.currency)}</span></div>}
             <div className="row"><span className="muted">{t('taxTotal')}</span><span className="num">{fmtMoney(locale, totals.tax_total, doc.currency)}</span></div>
+            {totals.shipping > 0 && <div className="row"><span className="muted">{t('shipping')}</span><span className="num">{fmtMoney(locale, totals.shipping, doc.currency)}</span></div>}
             <div className="row grand"><span>{t('grandTotal')}</span><span className="num">{fmtMoney(locale, totals.total, doc.currency)}</span></div>
           </div>
           <div className="card">
