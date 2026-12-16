@@ -126,6 +126,8 @@ def test_company_and_branding(client, owner):
     assert r.json()["footer_text"] == "Thank you for your business"
     branding = client.get("/api/company/branding", headers=owner["headers"]).json()
     assert branding["brand_color"] == "#ff0000"
+    tax_settings = client.get("/api/tax/settings", headers=owner["headers"]).json()
+    assert tax_settings["tax_id"] == "TAX1" and tax_settings["country"] == "AE"
     customer = make_customer(client, owner["headers"])
     invoice = make_invoice(client, owner["headers"], customer["id"])
     xml = ET.fromstring(client.get(f"/api/documents/{invoice['id']}/ubl",
