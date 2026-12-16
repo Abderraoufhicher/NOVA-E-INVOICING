@@ -17,6 +17,8 @@ APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
 REDIS_URL = os.getenv("REDIS_URL", "")
 
 if APP_ENV in {"production", "prod"}:
+    if not DATABASE_URL.startswith("postgresql+psycopg://"):
+        raise RuntimeError("Production requires PostgreSQL through the Psycopg 3 SQLAlchemy driver.")
     if not REDIS_URL:
         raise RuntimeError("Production requires REDIS_URL for shared rate limiting.")
     if JWT_SECRET == "dev-only-change-me-in-production-please" or len(JWT_SECRET) < 32:
