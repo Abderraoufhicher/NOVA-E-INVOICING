@@ -873,7 +873,7 @@ def test_tax_compliance_status(client, owner):
                json={"country": "AE", "tax_id": "T1", "rates": [{"name": "VAT", "rate": 5}],
                      "required_fields": ["company_email"]})
     customer = make_customer(client, h, name="Tax validation customer")
-    document = make_invoice(client, h, customer["id"])
+    document = make_invoice(client, h, customer["id"], issue=False)
     assert client.post(f"/api/documents/{document['id']}/issue", headers=h).status_code == 200
     compliance = client.get("/api/compliance/status", headers=h).json()
     assert compliance["completeness"] == 100
