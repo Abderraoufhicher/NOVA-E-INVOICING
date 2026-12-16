@@ -346,10 +346,13 @@ def document_pdf(company, doc):
         [para(words["tax"], base), para(f"{money(doc.tax_total):.2f} {doc.currency}", base)],
         [para(words["shipping"], base), para(f"{money(doc.shipping):.2f} {doc.currency}", base)],
         [para(words["total"], bold), para(f"{money(doc.total):.2f} {doc.currency}", bold)],
-        [para(paid_label, base), para(f"{money(doc.paid_amount):.2f} {doc.currency}", base)],
-        [para(words["balance"], bold),
-         para(f"{money(D(doc.total) - D(doc.paid_amount)):.2f} {doc.currency}", bold)],
     ]
+    if doc.doc_type in ("invoice", "credit_note", "debit_note"):
+        totals.extend([
+            [para(paid_label, base), para(f"{money(doc.paid_amount):.2f} {doc.currency}", base)],
+            [para(words["balance"], bold),
+             para(f"{money(D(doc.total) - D(doc.paid_amount)):.2f} {doc.currency}", bold)],
+        ])
     if rtl:
         totals = [list(reversed(row)) for row in totals]
     total_table = Table(totals, colWidths=[375, 105] if not rtl else [105, 375], hAlign="RIGHT" if rtl else "LEFT")
@@ -357,7 +360,7 @@ def document_pdf(company, doc):
         ("ALIGN", (0, 0), (-1, -1), "RIGHT" if rtl else "LEFT"),
         ("LINEABOVE", (0, 4), (-1, 4), 0.8, brand_color),
         ("BACKGROUND", (0, 4), (-1, 4), colors.HexColor("#EEF3F8")),
-        ("BACKGROUND", (0, 6), (-1, 6), colors.HexColor("#E5EDF6")),
+        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#E5EDF6")),
         ("TOPPADDING", (0, 0), (-1, -1), 6),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
     ]))
