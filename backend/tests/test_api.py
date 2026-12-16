@@ -50,6 +50,8 @@ def test_password_reset_flow(client, db, monkeypatch):
 
     assert client.post("/api/auth/reset-password",
                        json={"token": token, "password": "newpassword1"}).status_code == 200
+    # Password changes revoke previously issued sessions.
+    assert client.get("/api/auth/me", headers=o["headers"]).status_code == 401
     # token single-use
     assert client.post("/api/auth/reset-password",
                        json={"token": token, "password": "newpassword2"}).status_code == 400
