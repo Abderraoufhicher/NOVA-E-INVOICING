@@ -395,6 +395,9 @@ async def patch_recurring(rid: int, request: Request, user: User = Depends(requi
     candidate["discount_percent"] = candidate.get("discount_percent") or 0
     candidate["shipping"] = candidate.get("shipping") or 0
     candidate["due_days"] = validate_recurring_payload(db, user, candidate)
+    body["due_days"] = candidate["due_days"]
+    if "customer_id" in body:
+        body["customer_id"] = candidate["customer_id"]
     apply_fields(r, body, RECURRING_FIELDS, decimal_fields=("discount_percent", "shipping"),
                  date_fields=("next_date",))
     db.commit(); db.refresh(r)
