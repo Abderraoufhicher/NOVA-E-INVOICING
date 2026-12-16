@@ -334,6 +334,16 @@ def test_pdf_and_ubl_and_public_portal(client, owner):
     doc = make_invoice(client, h, cust["id"])
     pdf = client.get(f"/api/documents/{doc['id']}/pdf", headers=h)
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert b"/FontFile2" in pdf.content  # Unicode font is embedded, not replaced with Latin-1 question marks.
+    client.patch("/api/company", headers=h, json={"name": "شركة النور"})
+    arabic_customer = make_customer(client, h, name="عميل تجريبي")
+    long_lines = [{"description": "خدمات استشارية ودعم فني", "quantity": 1,
+                   "unit_price": 25, "tax_rate": 5} for _ in range(80)]
+    arabic_doc = make_invoice(client, h, arabic_customer["id"], lines=long_lines,
+                              language="ar")
+    arabic_pdf = client.get(f"/api/documents/{arabic_doc['id']}/pdf", headers=h)
+    assert arabic_pdf.status_code == 200 and b"/FontFile2" in arabic_pdf.content
+    assert arabic_pdf.content.count(b"/Type /Page ") >= 2  # Long invoices paginate.
     ubl = client.get(f"/api/documents/{doc['id']}/ubl", headers=h)
     root = ET.fromstring(ubl.content)
     assert root.tag.endswith("Invoice")
