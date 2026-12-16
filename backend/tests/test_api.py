@@ -324,8 +324,7 @@ def test_recurring_run_idempotent(client, owner):
     first = client.post(f"/api/recurring/{rec['id']}/run", headers=h)
     assert first.status_code == 201 and first.json()["created"] is True
     assert first.json()["document"]["status"] == "issued"
-    from app.models import Document
-    generated = db_document = client.get(
+    generated = client.get(
         f"/api/documents/{first.json()['document']['id']}", headers=h).json()
     assert generated["issue_date"] == date.today().isoformat()
     second = client.post(f"/api/recurring/{rec['id']}/run", headers=h).json()
