@@ -126,6 +126,14 @@ def tax_settings(user: User = Depends(block_sales), db: Session = Depends(get_db
     return tax_out(ts)
 
 
+@router.get("/api/tax/calculation-settings")
+def tax_calculation_settings(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    ts = get_tax(db, user.company_id)
+    db.commit()
+    return {"rates": ts.rates or [], "tax_inclusive": bool(ts.tax_inclusive),
+            "reverse_charge": bool(ts.reverse_charge)}
+
+
 @router.put("/api/tax/settings")
 async def put_tax(request: Request, user: User = Depends(require_write),
                   db: Session = Depends(get_db)):
