@@ -7,14 +7,14 @@ Set these values through the deployment platform's secret manager (never commit 
 - `JWT_SECRET`: unique cryptographically random value of at least 32 characters
 - `JWT_EXPIRE_MINUTES`: 5–1440 (default 30 minutes)
 - `CORS_ORIGINS`: comma-separated exact browser origins; wildcard is rejected in production
-- `REDIS_URL`: private Redis endpoint used for shared, multi-instance authentication rate limits
+- `REDIS_URL`: private Redis endpoint used for shared authentication rate limits and distributed automation-worker leases
 - `BASE_DOMAIN`: parent domain used for workspace subdomains
 - `VITE_API_BASE_URL`: public API origin baked into the frontend image at build time
 - PostgreSQL credentials and optional `SMTP_*` settings
 
-For local Docker Compose, copy the root `.env.example` to `.env`, replace all example secrets, and set the correct public API and frontend origins. Compose refuses to start when required secrets or URLs are missing. PostgreSQL, Redis, and the API have health checks; the API waits for PostgreSQL and Redis readiness. Redis is internal to the Compose network and is not published to the host.
+For local Docker Compose, copy the root `.env.example` to `.env`, replace all example secrets, and set the correct public API and frontend origins. Compose refuses to start when required secrets or URLs are missing. PostgreSQL, Redis, and the API have health checks; the API waits for PostgreSQL and Redis readiness. A dedicated `scheduler` service runs the background worker for due recurring documents and payment reminders. The worker shares the API database and Redis configuration, waits for PostgreSQL and Redis readiness, and restarts automatically. Redis is internal to the Compose network and is not published to the host.
 
-## Database migrations
+## Background automation\nThe Compose `scheduler` service runs `python -m app.worker` independently from web requests. It checks due recurring schedules and reminder dates continuously, uses Redis leases to coordinate worker replicas, and relies on database row locks and unique constraints for recurring-document idempotency. Keep at least one worker replica running. Monitor its logs and alert on repeated generation or delivery failures. Reminder email delivery still requires valid SMTP settings.\n\n## Database migrations
 Migrations are deliberately not run automatically during application startup. Back up the database, then run `alembic upgrade head` from the backend container as a controlled release step. Verify the migration revision and application health before routing traffic.
 
 ## Networking and TLS
