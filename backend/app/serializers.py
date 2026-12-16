@@ -111,6 +111,16 @@ def purchase_out(p):
             "notes": p.notes}
 
 
+def purchase_payment_out(p):
+    purchase = p.purchase
+    return {"id": p.id, "company_id": p.company_id, "purchase_id": p.purchase_id,
+            "purchase_number": purchase.number if purchase else None,
+            "amount": num(p.amount), "method": p.method,
+            "date": p.date.isoformat() if p.date else None,
+            "reference": p.reference, "notes": p.notes, "status": p.status,
+            "created_at": p.created_at.isoformat() if p.created_at else None}
+
+
 def payment_out(p):
     document = p.document
     return {"id": p.id, "company_id": p.company_id, "document_id": p.document_id,
