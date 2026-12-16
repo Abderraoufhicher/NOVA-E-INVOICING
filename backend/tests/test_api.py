@@ -434,6 +434,8 @@ def test_reminder_maximum_per_invoice_setting_is_enforced(client, owner):
     assert client.post("/api/reminders/run", headers=h).json()["created"] == 0
     assert client.put("/api/reminders/settings", headers=h,
                       json={"max_reminders": 21}).status_code == 422
+    assert client.put("/api/reminders/settings", headers=h,
+                      json={"max_reminders": 1.5}).status_code == 422
 
 
 def test_reminder_catchup_sends_only_latest_missed_offset(client, owner):
