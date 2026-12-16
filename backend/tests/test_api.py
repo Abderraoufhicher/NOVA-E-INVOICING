@@ -128,6 +128,17 @@ def test_rejects_invalid_invoice_amounts_and_cross_tenant_catalog_items(client):
         "lines": [{"description": "x", "quantity": 1, "unit_price": 10,
                    "catalog_item_id": item["id"]}]})
     assert foreign.status_code == 404
+    other_invoice = make_invoice(client, a["headers"])
+    foreign_source = client.post("/api/documents", headers=b["headers"], json={
+        "doc_type": "invoice", "source_document_id": other_invoice["id"],
+        "lines": [{"description": "x", "quantity": 1, "unit_price": 10}]})
+    assert foreign_source.status_code == 404
+    for field in ("customer_id", "supplier_id"):
+        for invalid_id in (0, "not-an-id"):
+            response = client.post("/api/documents", headers=b["headers"], json={
+                "doc_type": "invoice", field: invalid_id,
+                "lines": [{"description": "x", "quantity": 1, "unit_price": 10}]})
+            assert response.status_code == 422, (field, invalid_id, response.text)
 
     invalid_payloads = [
         {"lines": [{"description": "x", "quantity": 0, "unit_price": 10}]},
