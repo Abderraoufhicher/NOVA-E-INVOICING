@@ -428,6 +428,8 @@ async def change_plan(request: Request, user: User = Depends(require_roles("owne
     plan = body.get("plan")
     if plan not in PLANS:
         raise HTTPException(422, f"plan must be one of {list(PLANS)}")
+    if plan != "free":
+        raise HTTPException(503, "Paid plan activation is unavailable until a billing provider is configured.")
     company = db.get(Company, user.company_id)
     company.plan = plan
     company.subscription_status = "active" if plan != "free" else "trial"
