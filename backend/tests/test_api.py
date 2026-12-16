@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from xml.etree import ElementTree as ET
 from conftest import make_customer, make_invoice, register
 
@@ -469,7 +469,7 @@ def test_failed_reminder_delivery_retries_after_24_hours(client, owner, db):
     assert first["created"] == 1
     from app.models import ReminderLog
     log = db.query(ReminderLog).filter_by(company_id=owner["company"]["id"]).one()
-    log.created_at = datetime.utcnow() - timedelta(days=2)
+    log.created_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=2)
     db.commit()
     retry = client.post("/api/reminders/run", headers=h).json()
     assert retry["created"] == 1
