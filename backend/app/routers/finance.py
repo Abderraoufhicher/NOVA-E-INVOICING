@@ -151,10 +151,11 @@ async def pay_purchase(pid: int, request: Request, user: User = Depends(sales_wr
         notes=str(body.get("notes") or ""),
     )
     db.add(payment)
+    db.flush()
     p.paid_amount = money(D(p.paid_amount) + amount)
     p.status = "paid" if p.paid_amount >= total else "partially_paid"
-    audit(db, user.company_id, user.id, "purchase.pay", "purchases", p.id,
-          f"payment {payment.id} amount {amount}")
+    audit(db, user.company_id, user.id, "purchase.payment.create", "purchase_payments",
+          payment.id, f"purchase {p.id} amount {amount}")
     db.commit(); db.refresh(p); db.refresh(payment)
     return {**purchase_out(p), "payment": purchase_payment_out(payment)}
 
