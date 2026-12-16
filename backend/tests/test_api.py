@@ -103,7 +103,8 @@ def test_company_and_branding(client, owner):
     r = client.patch("/api/company", headers=owner["headers"], json={
         "brand_color": "#ff0000", "tax_id": "TAX1", "invoice_prefix": "ACME",
         "legal_name": "Acme Legal LLC", "website": "https://acme.example",
-        "city": "Dubai", "registration_number": "REG-100",
+        "city": "Dubai", "country": "AE", "address": "Business Bay",
+        "registration_number": "REG-100",
         "bank_details": "IBAN AE000000000000", "footer_text": "Thank you for your business",
     })
     assert r.status_code == 200 and r.json()["invoice_prefix"] == "ACME"
@@ -114,6 +115,19 @@ def test_company_and_branding(client, owner):
     assert r.json()["footer_text"] == "Thank you for your business"
     branding = client.get("/api/company/branding", headers=owner["headers"]).json()
     assert branding["brand_color"] == "#ff0000"
+    customer = make_customer(client, owner["headers"])
+    invoice = make_invoice(client, owner["headers"], customer["id"])
+    xml = ET.fromstring(client.get(f"/api/documents/{invoice['id']}/ubl",
+                                   headers=owner["headers"]).content)
+    ns = {"cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+          "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"}
+    supplier_party = xml.find("cac:AccountingSupplierParty/cac:Party", ns)
+    assert supplier_party.find("cac:PartyLegalEntity/cbc:RegistrationName", ns).text == "Acme Legal LLC"
+    assert supplier_party.find("cac:PartyLegalEntity/cbc:CompanyID", ns).text == "REG-100"
+    assert supplier_party.find("cac:PostalAddress/cbc:CityName", ns).text == "Dubai"
+    assert supplier_party.find("cac:Country/cbc:IdentificationCode", ns) is None
+    assert supplier_party.find("cac:PostalAddress/cac:Country/cbc:IdentificationCode", ns).text == "AE"
+    assert supplier_party.find("cbc:WebsiteURI", ns).text == "https://acme.example"
 
 
 def test_crud_customers_suppliers_catalog(client, owner):
