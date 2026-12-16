@@ -909,7 +909,12 @@ function CrudPage({ title, sub, endpoint, fields, columns, extraActions, createL
 function CrudForm({ endpoint, fields, record, title, onClose, onDone, method }) {
   const { t, notify } = useApp();
   const { busy, error, run } = useSubmit();
-  const [form, setForm] = useState(() => Object.fromEntries(fields.map((f) => [f.key, record?.[f.key] ?? f.default ?? (f.type === 'checkbox' ? true : '')])));
+  const [form, setForm] = useState(() => Object.fromEntries(fields.map((f) => [
+    f.key,
+    f.type === 'json' && record?.[f.key] !== undefined
+      ? JSON.stringify(record[f.key] ?? [], null, 2)
+      : (record?.[f.key] ?? f.default ?? (f.type === 'checkbox' ? true : '')),
+  ])));
   const submit = async (e) => {
     e.preventDefault();
     const body = {};
@@ -917,6 +922,10 @@ function CrudForm({ endpoint, fields, record, title, onClose, onDone, method }) 
       let v = form[f.key];
       if (f.type === 'number') v = v === '' ? null : Number(v);
       if (f.type === 'checkbox') v = !!v;
+      if (f.type === 'json') {
+        try { v = JSON.parse(v || '[]'); }
+        catch { notify(t('invalidJson'), true); return; }
+      }
       if (v === '') v = null;
       body[f.key] = v;
     }
@@ -938,6 +947,9 @@ function CrudForm({ endpoint, fields, record, title, onClose, onDone, method }) 
                 <option value="">—</option>
                 {(f.options || []).map((o) => <option key={o.value} value={o.value}>{o.labelKey ? t(o.labelKey) : o.label}</option>)}
               </select>
+            ) : f.type === 'json' ? (
+              <textarea rows={8} spellCheck={false} value={form[f.key] ?? ''}
+                onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
             ) : f.type === 'textarea' ? (
               <textarea rows={3} value={form[f.key] ?? ''} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
             ) : (
@@ -1108,33 +1120,47 @@ function Payments() {
 function Recurring() {
   const { t, notify } = useApp();
   const customersQ = useFetch('/api/customers');
-  const customerOptions = asArray(customersQ.data).map((c) => ({ value: c.id, label: c.name }));
+  const customerOptions = asArray(customersQ.data).map((customer) => ({
+    value: customer.id, label: customer.name,
+  }));
+  const customerNames = new Map(customerOptions.map((option) => [Number(option.value), option.label]));
   return (
     <CrudPage title={t('recurringTitle')} sub={t('recurringSub')} endpoint="/api/recurring"
       fields={[
         { key: 'name', label: 'scheduleName', required: true },
         { key: 'customer_id', label: 'customer', type: 'select', options: customerOptions },
-        { key: 'doc_type', label: 'docType', type: 'select', options: DOC_TYPES.map((d) => ({ value: d, labelKey: `doc_${d}` })) },
-        { key: 'interval', label: 'frequency', type: 'select', options: ['weekly', 'monthly', 'quarterly', 'annual'].map((f) => ({ value: f, labelKey: f === 'annual' ? 'yearly' : f })) },
-        { key: 'amount', label: 'amount', type: 'number' },
-        { key: 'currency', label: 'currency', type: 'select', options: CURRENCIES.map((c) => ({ value: c, label: c })) },
-        { key: 'start_date', label: 'startDate', type: 'date' },
-        { key: 'end_date', label: 'endDate', type: 'date' },
+        { key: 'doc_type', label: 'docType', type: 'select', default: 'invoice',
+          options: DOC_TYPES.map((docType) => ({ value: docType, labelKey: `doc_${docType}` })) },
+        { key: 'interval', label: 'frequency', type: 'select', default: 'monthly',
+          options: ['weekly', 'monthly', 'quarterly', 'annual'].map((frequency) => ({
+            value: frequency, labelKey: frequency === 'annual' ? 'yearly' : frequency,
+          })) },
         { key: 'next_date', label: 'nextRun', type: 'date' },
-        { key: 'active', label: 'activeField', type: 'checkbox' },
+        { key: 'due_days', label: 'dueDays', type: 'number', default: 30 },
+        { key: 'discount_percent', label: 'discountPercent', type: 'number', default: 0 },
+        { key: 'shipping', label: 'shipping', type: 'number', default: 0 },
+        { key: 'currency', label: 'currency', type: 'select', default: 'USD',
+          options: CURRENCIES.map((currency) => ({ value: currency, label: currency })) },
+        { key: 'language', label: 'language', type: 'select', default: 'en',
+          options: [{ value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }] },
+        { key: 'auto_issue', label: 'autoIssue', type: 'checkbox', default: true },
+        { key: 'active', label: 'activeField', type: 'checkbox', default: true },
+        { key: 'lines', label: 'invoiceLinesJson', type: 'json',
+          default: '[\n  {\n    "description": "Subscription",\n    "quantity": 1,\n    "unit_price": 0,\n    "tax_rate": 0\n  }\n]' },
       ]}
       columns={[
         { key: 'name', label: 'scheduleName' },
-        { key: 'customer_name', label: 'customer' },
-        { key: 'interval', label: 'frequency', render: (r) => (t(r.interval === 'annual' ? 'yearly' : r.interval)) },
-        { key: 'amount', label: 'amount', money: true },
+        { key: 'customer_id', label: 'customer', render: (record) => customerNames.get(Number(record.customer_id)) || '—' },
+        { key: 'doc_type', label: 'docType', render: (record) => t(`doc_${record.doc_type}`) },
+        { key: 'interval', label: 'frequency', render: (record) => t(record.interval === 'annual' ? 'yearly' : record.interval) },
         { key: 'next_date', label: 'nextRun', date: true },
+        { key: 'auto_issue', label: 'autoIssue' },
         { key: 'active', label: 'activeField' },
       ]}
-      extraActions={(r, reload) => (
+      extraActions={(record, reload) => (
         <button className="btn soft sm" onClick={async () => {
-          try { await api.post(`/api/recurring/${r.id}/run`, {}); notify(t('actionDone')); reload(); }
-          catch (e) { notify(e.network ? t('backendDown') : e.message, true); }
+          try { await api.post(`/api/recurring/${record.id}/run`, {}); notify(t('actionDone')); reload(); }
+          catch (error) { notify(error.network ? t('backendDown') : error.message, true); }
         }}>{t('runNow')}</button>
       )} />
   );
