@@ -193,7 +193,7 @@ def document_pdf(company, doc):
             "unit_price": "Unit price", "tax_rate": "Tax rate", "line_total": "Line total",
             "subtotal": "Subtotal", "discount": "Discount", "tax": "Tax",
             "shipping": "Shipping", "total": "Total", "paid": "Paid",
-            "balance": "Balance due", "refunded": "Refunded", "notes": "Notes", "draft": "Draft",
+            "balance": "Balance due", "credit_balance": "Remaining customer credit", "refunded": "Refunded", "notes": "Notes", "draft": "Draft",
         },
         "ar": {
             "invoice": "فاتورة", "credit_note": "إشعار دائن", "debit_note": "إشعار مدين", "quotation": "عرض سعر", "proforma": "فاتورة مبدئية", "delivery_note": "إشعار تسليم", "company": "الشركة", "supplier": "المورد",
@@ -204,7 +204,7 @@ def document_pdf(company, doc):
             "unit_price": "سعر الوحدة", "tax_rate": "نسبة الضريبة", "line_total": "إجمالي السطر",
             "subtotal": "المجموع الفرعي", "discount": "الخصم", "tax": "الضريبة",
             "shipping": "الشحن", "total": "الإجمالي", "paid": "المدفوع",
-            "balance": "الرصيد المستحق", "refunded": "المبلغ المسترد", "notes": "ملاحظات", "draft": "مسودة",
+            "balance": "الرصيد المستحق", "credit_balance": "الرصيد الدائن المتبقي", "refunded": "المبلغ المسترد", "notes": "ملاحظات", "draft": "مسودة",
         },
         "fr": {
             "invoice": "Facture", "credit_note": "Avoir", "debit_note": "Note de débit", "quotation": "Devis", "proforma": "Facture pro forma", "delivery_note": "Bon de livraison", "company": "Entreprise", "supplier": "Fournisseur",
@@ -215,7 +215,7 @@ def document_pdf(company, doc):
             "unit_price": "Prix unitaire", "tax_rate": "Taux de taxe", "line_total": "Total ligne",
             "subtotal": "Sous-total", "discount": "Remise", "tax": "Taxe",
             "shipping": "Livraison", "total": "Total", "paid": "Payé",
-            "balance": "Solde dû", "refunded": "Remboursé", "notes": "Notes", "draft": "Brouillon",
+            "balance": "Solde dû", "credit_balance": "Crédit client restant", "refunded": "Remboursé", "notes": "Notes", "draft": "Brouillon",
         },
     }
     language = (doc.language or company.language or "en").lower()
@@ -340,6 +340,7 @@ def document_pdf(company, doc):
 
     discount = money(D(doc.subtotal) * D(doc.discount_percent) / Decimal("100"))
     paid_label = words["refunded"] if doc.doc_type == "credit_note" else words["paid"]
+    balance_label = words["credit_balance"] if doc.doc_type == "credit_note" else words["balance"]
     totals = [
         [para(words["subtotal"], base), para(f"{money(doc.subtotal):.2f} {doc.currency}", base)],
         [para(words["discount"], base), para(f"-{discount:.2f} {doc.currency}", base)],
@@ -350,7 +351,7 @@ def document_pdf(company, doc):
     if doc.doc_type in ("invoice", "credit_note", "debit_note"):
         totals.extend([
             [para(paid_label, base), para(f"{money(doc.paid_amount):.2f} {doc.currency}", base)],
-            [para(words["balance"], bold),
+            [para(balance_label, bold),
              para(f"{money(D(doc.total) - D(doc.paid_amount)):.2f} {doc.currency}", bold)],
         ])
     if rtl:
