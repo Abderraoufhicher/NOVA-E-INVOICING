@@ -218,8 +218,17 @@ def analytics(request: Request, user: User = Depends(current_user), db: Session 
                          name=d.customer.name if d.customer else "")
                 t["invoiced"] += D(d.total)
     for d in credits:
+        credit_balance = D(d.total) - D(d.paid_amount)
+        credit_bucket = bucket(d.currency)
+        credit_bucket["outstanding"] -= credit_balance
+        credit_bucket["overdue"] = max(D(0), credit_bucket["overdue"] - credit_balance)
         if d.issue_date and in_range(d.issue_date):
-            bucket(d.currency)["invoiced"] -= D(d.total)
+            credit_bucket["invoiced"] -= D(d.total)
+            if d.customer_id:
+                top_customer = top[(d.customer_id, d.currency)]
+                top_customer.update(customer_id=d.customer_id, currency=d.currency,
+                                    name=d.customer.name if d.customer else "")
+                top_customer["invoiced"] -= D(d.total)
     doc_currency = {d.id: d.currency for d in docs}
     for p in payments:
         if p.date and in_range(p.date) and p.document_id in doc_currency:
@@ -323,25 +332,42 @@ def report(report: str, request: Request, user: User = Depends(current_user),
                      "count": v["count"]} for k, v in sorted(per_cat.items())]
             totals = {"total": num(sum(D(r["total"]) for r in rows))}
     elif report in ("aging", "customer-balances"):
-        docs = db.query(Document).filter(Document.company_id == cid,
-                                         Document.doc_type == "invoice",
-                                         Document.status.in_(["issued", "sent", "partially_paid"])).all()
+        docs = db.query(Document).filter(
+            Document.company_id == cid,
+            Document.doc_type.in_(["invoice", "debit_note", "credit_note"]),
+            Document.status.in_(ISSUED),
+        ).all()
         today = date.today()
         per = defaultdict(lambda: {"customer_id": None, "customer": "", "currency": "",
                                    "current": D(0), "days_1_30": D(0), "days_31_60": D(0),
                                    "days_61_90": D(0), "days_90_plus": D(0), "total": D(0)})
+        credits_by_customer = defaultdict(lambda: D(0))
         for d in docs:
-            bal = D(d.total) - D(d.paid_amount)
-            if bal <= 0:
-                continue
             key = (d.customer_id, d.currency)
             r = per[key]
             r.update(customer_id=d.customer_id, currency=d.currency,
                      customer=d.customer.name if d.customer else "")
+            bal = D(d.total) - D(d.paid_amount)
+            if d.doc_type == "credit_note":
+                credits_by_customer[key] += bal
+                continue
+            if bal <= 0:
+                continue
             days = (today - d.due_date).days if d.due_date else 0
             bucket = ("current" if days <= 0 else "days_1_30" if days <= 30 else
                       "days_31_60" if days <= 60 else "days_61_90" if days <= 90 else "days_90_plus")
             r[bucket] += bal; r["total"] += bal
+        # Apply customer credits to the oldest overdue balances first.
+        for key, credit in credits_by_customer.items():
+            r = per[key]
+            for bucket in ("days_90_plus", "days_61_90", "days_31_60", "days_1_30", "current"):
+                applied = min(r[bucket], credit)
+                r[bucket] -= applied
+                r["total"] -= applied
+                credit -= applied
+            if credit > 0:
+                r["current"] -= credit
+                r["total"] -= credit
         rows = [{k: (num(v) if isinstance(v, type(D(0))) else v) for k, v in r.items()}
                 for r in per.values()]
         if report == "customer-balances":
