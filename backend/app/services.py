@@ -179,23 +179,214 @@ def make_pdf(title, lines):
 
 
 def document_pdf(company, doc):
-    lines = [f"## {company.name}", f"Tax ID: {company.tax_id or '-'}",
-             f"Document: {doc.number or '(draft)'}  Type: {doc.doc_type}",
-             f"Issue date: {doc.issue_date}  Due date: {doc.due_date or '-'}",
-             f"Status: {effective_status(doc)}  Currency: {doc.currency}", ""]
+    """Render a multi-page, embedded-font invoice PDF with Arabic shaping and RTL layout."""
+    from io import BytesIO
+    from pathlib import Path
+    from xml.sax.saxutils import escape
+
+    import arabic_reshaper
+    from bidi.algorithm import get_display
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_LEFT, TA_RIGHT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    font_candidates = (
+        Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
+        Path("/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+    )
+    font_path = next((path for path in font_candidates if path.is_file()), None)
+    if font_path is None:
+        raise RuntimeError("A Unicode Arabic-capable font is required to render invoice PDFs")
+    bold_candidates = (
+        font_path.with_name("NotoSansArabic-Bold.ttf"),
+        font_path.with_name("NotoNaskhArabic-Bold.ttf"),
+        font_path.with_name("DejaVuSans-Bold.ttf"),
+    )
+    bold_path = next((path for path in bold_candidates if path.is_file()), font_path)
+    if "NOVAPDF" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("NOVAPDF", str(font_path)))
+        pdfmetrics.registerFont(TTFont("NOVAPDF-Bold", str(bold_path)))
+        pdfmetrics.registerFontFamily("NOVAPDF", normal="NOVAPDF", bold="NOVAPDF-Bold",
+                                      italic="NOVAPDF", boldItalic="NOVAPDF-Bold")
+
+    rtl = (doc.language or company.language or "en").lower().startswith("ar")
+    align = TA_RIGHT if rtl else TA_LEFT
+    labels = {
+        "en": {
+            "invoice": "Invoice", "credit_note": "Credit note", "company": "Company",
+            "tax_id": "Tax ID", "number": "Document number", "issue": "Issue date",
+            "due": "Due date", "status": "Status", "currency": "Currency",
+            "customer": "Billed to", "description": "Description", "quantity": "Qty",
+            "unit_price": "Unit price", "tax_rate": "Tax rate", "line_total": "Line total",
+            "subtotal": "Subtotal", "discount": "Discount", "tax": "Tax",
+            "shipping": "Shipping", "total": "Total", "paid": "Paid",
+            "balance": "Balance due", "notes": "Notes", "draft": "Draft",
+        },
+        "ar": {
+            "invoice": "فاتورة", "credit_note": "إشعار دائن", "company": "الشركة",
+            "tax_id": "الرقم الضريبي", "number": "رقم المستند", "issue": "تاريخ الإصدار",
+            "due": "تاريخ الاستحقاق", "status": "الحالة", "currency": "العملة",
+            "customer": "فاتورة إلى", "description": "الوصف", "quantity": "الكمية",
+            "unit_price": "سعر الوحدة", "tax_rate": "نسبة الضريبة", "line_total": "إجمالي السطر",
+            "subtotal": "المجموع الفرعي", "discount": "الخصم", "tax": "الضريبة",
+            "shipping": "الشحن", "total": "الإجمالي", "paid": "المدفوع",
+            "balance": "الرصيد المستحق", "notes": "ملاحظات", "draft": "مسودة",
+        },
+        "fr": {
+            "invoice": "Facture", "credit_note": "Avoir", "company": "Entreprise",
+            "tax_id": "Identifiant fiscal", "number": "Numéro du document", "issue": "Date d’émission",
+            "due": "Date d’échéance", "status": "Statut", "currency": "Devise",
+            "customer": "Facturé à", "description": "Description", "quantity": "Qté",
+            "unit_price": "Prix unitaire", "tax_rate": "Taux de taxe", "line_total": "Total ligne",
+            "subtotal": "Sous-total", "discount": "Remise", "tax": "Taxe",
+            "shipping": "Livraison", "total": "Total", "paid": "Payé",
+            "balance": "Solde dû", "notes": "Notes", "draft": "Brouillon",
+        },
+    }
+    language = (doc.language or company.language or "en").lower()
+    words = labels.get(language, labels["en"])
+
+    def shaped(value):
+        value = str(value if value is not None else "")
+        if re.search(r"[\u0600-\u06FF]", value):
+            value = get_display(arabic_reshaper.reshape(value))
+        return escape(value).replace("\n", "<br/>")
+
+    base = ParagraphStyle("NOVA-PDF", fontName="NOVAPDF", fontSize=9, leading=14,
+                          alignment=align, textColor=colors.HexColor("#243247"))
+    small = ParagraphStyle("NOVA-PDF-Small", parent=base, fontSize=8, leading=11)
+    heading = ParagraphStyle("NOVA-PDF-Heading", parent=base, fontName="NOVAPDF-Bold",
+                             fontSize=18, leading=23, textColor=colors.HexColor("#14243A"))
+    section = ParagraphStyle("NOVA-PDF-Section", parent=base, fontName="NOVAPDF-Bold",
+                             fontSize=11, leading=15)
+    table_header = ParagraphStyle("NOVA-PDF-Table-Header", parent=small,
+                                  fontName="NOVAPDF-Bold", textColor=colors.white)
+    bold = ParagraphStyle("NOVA-PDF-Bold", parent=base, fontName="NOVAPDF-Bold")
+
+    def para(value, style=base):
+        return Paragraph(shaped(value), style)
+
+    def display_date(value):
+        return value.isoformat() if value else "—"
+
+    title_key = "credit_note" if doc.doc_type == "credit_note" else "invoice"
+    title = f"{words[title_key]} {doc.number or words['draft']}"
+    buffer = BytesIO()
+    pdf = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=38, leftMargin=38,
+                            topMargin=42, bottomMargin=42, title=title,
+                            author=company.name or "NOVA E-Invoicing")
+    story = [
+        para(title, heading),
+        Spacer(1, 12),
+    ]
+
+    metadata = [
+        [para(words["company"], bold), para(company.name or "—")],
+        [para(words["tax_id"], bold), para(company.tax_id or "—")],
+        [para(words["number"], bold), para(doc.number or words["draft"])],
+        [para(words["issue"], bold), para(display_date(doc.issue_date))],
+        [para(words["due"], bold), para(display_date(doc.due_date))],
+        [para(words["status"], bold), para(effective_status(doc))],
+        [para(words["currency"], bold), para(doc.currency)],
+    ]
+    if rtl:
+        metadata = [list(reversed(row)) for row in metadata]
+    info = Table(metadata, colWidths=[105, 375] if not rtl else [375, 105])
+    info.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("LINEBELOW", (0, 0), (-1, -2), 0.25, colors.HexColor("#E4E9F0")),
+    ]))
+    story.extend([info, Spacer(1, 14)])
+
     if doc.customer:
-        lines += [f"## Billed to: {doc.customer.name}", f"Tax ID: {doc.customer.tax_id or '-'}", ""]
-    for ln in doc.lines:
-        lines.append(f"{ln.description}  x{ln.quantity} @ {money(ln.unit_price)}"
-                     f"  tax {ln.tax_rate}%  = {money(ln.line_total)}")
-    lines += ["", f"Subtotal: {money(doc.subtotal)} {doc.currency}",
-              f"Tax: {money(doc.tax_total)} {doc.currency}",
-              f"Shipping: {money(doc.shipping)} {doc.currency}",
-              f"## Total: {money(doc.total)} {doc.currency}",
-              f"Paid: {money(doc.paid_amount)}  Balance due: {money(D(doc.total)-D(doc.paid_amount))}"]
+        story.extend([para(words["customer"], section), para(doc.customer.name), Spacer(1, 8)])
+        customer_meta = []
+        if doc.customer.tax_id:
+            customer_meta.append([para(words["tax_id"], bold), para(doc.customer.tax_id)])
+        if doc.customer.address:
+            customer_meta.append([para("Address" if language not in ("ar", "fr") else
+                                       ("العنوان" if language == "ar" else "Adresse"), bold),
+                                  para(doc.customer.address)])
+        if rtl:
+            customer_meta = [list(reversed(row)) for row in customer_meta]
+        if customer_meta:
+            story.extend([Table(customer_meta, colWidths=[105, 375] if not rtl else [375, 105]),
+                          Spacer(1, 12)])
+
+    headers = [words["description"], words["quantity"], words["unit_price"],
+               words["tax_rate"], words["line_total"]]
+    table_rows = [[para(value, table_header) for value in headers]]
+    for line in doc.lines:
+        cells = [
+            para(line.description or "—", small),
+            para(str(line.quantity), small),
+            para(f"{money(line.unit_price):.2f} {doc.currency}", small),
+            para(f"{money(line.tax_rate):.3f}%", small),
+            para(f"{money(line.line_total):.2f} {doc.currency}", small),
+        ]
+        table_rows.append(list(reversed(cells)) if rtl else cells)
+    if rtl:
+        table_rows[0] = list(reversed(table_rows[0]))
+    widths = [225, 48, 78, 55, 74]
+    if rtl:
+        widths.reverse()
+    lines_table = LongTable(table_rows, colWidths=widths, repeatRows=1, hAlign="RIGHT" if rtl else "LEFT")
+    lines_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#203A5B")),
+        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#DCE3EC")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (0, 0), (-1, -1), "RIGHT" if rtl else "LEFT"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+         [colors.white, colors.HexColor("#F6F8FB")]),
+    ]))
+    story.extend([lines_table, Spacer(1, 14)])
+
+    discount = money(D(doc.subtotal) * D(doc.discount_percent) / Decimal("100"))
+    totals = [
+        [para(words["subtotal"], base), para(f"{money(doc.subtotal):.2f} {doc.currency}", base)],
+        [para(words["discount"], base), para(f"-{discount:.2f} {doc.currency}", base)],
+        [para(words["tax"], base), para(f"{money(doc.tax_total):.2f} {doc.currency}", base)],
+        [para(words["shipping"], base), para(f"{money(doc.shipping):.2f} {doc.currency}", base)],
+        [para(words["total"], bold), para(f"{money(doc.total):.2f} {doc.currency}", bold)],
+        [para(words["paid"], base), para(f"{money(doc.paid_amount):.2f} {doc.currency}", base)],
+        [para(words["balance"], bold),
+         para(f"{money(D(doc.total) - D(doc.paid_amount)):.2f} {doc.currency}", bold)],
+    ]
+    if rtl:
+        totals = [list(reversed(row)) for row in totals]
+    total_table = Table(totals, colWidths=[375, 105] if not rtl else [105, 375], hAlign="RIGHT" if rtl else "LEFT")
+    total_table.setStyle(TableStyle([
+        ("ALIGN", (0, 0), (-1, -1), "RIGHT" if rtl else "LEFT"),
+        ("LINEABOVE", (0, 4), (-1, 4), 0.8, colors.HexColor("#203A5B")),
+        ("BACKGROUND", (0, 4), (-1, 4), colors.HexColor("#EEF3F8")),
+        ("BACKGROUND", (0, 6), (-1, 6), colors.HexColor("#E5EDF6")),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.append(total_table)
     if doc.notes:
-        lines += ["", f"Notes: {doc.notes}"]
-    return make_pdf(f"{doc.doc_type.replace('_', ' ').title()} {doc.number or ''}", lines)
+        story.extend([Spacer(1, 16), para(words["notes"], section), para(doc.notes, base)])
+
+    def footer(canvas, _document):
+        canvas.saveState()
+        canvas.setFont("NOVAPDF", 8)
+        canvas.setFillColor(colors.HexColor("#718096"))
+        canvas.drawRightString(A4[0] - 38, 22, f"{canvas.getPageNumber()}")
+        canvas.restoreState()
+
+    pdf.build(story, onFirstPage=footer, onLaterPages=footer)
+    return buffer.getvalue()
 
 
 # ---------------- UBL 2.1 XML ----------------
