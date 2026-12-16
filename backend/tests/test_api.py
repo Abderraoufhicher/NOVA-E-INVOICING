@@ -313,7 +313,7 @@ def test_reminders_dedupe(client, owner):
     assert r["created"] is False
 
 
-def test_recurring_run_idempotent(client, owner):
+def test_recurring_run_idempotent(client, owner, db):
     h = owner["headers"]
     cust = make_customer(client, h)
     rec = client.post("/api/recurring", headers=h, json={
@@ -327,6 +327,9 @@ def test_recurring_run_idempotent(client, owner):
     generated = client.get(
         f"/api/documents/{first.json()['document']['id']}", headers=h).json()
     assert generated["issue_date"] == date.today().isoformat()
+    from app.models import Document
+    stored = db.query(Document).filter_by(id=generated["id"]).one()
+    assert stored.recurring_id == rec["id"] and stored.recurring_period == date.today()
     second = client.post(f"/api/recurring/{rec['id']}/run", headers=h).json()
     assert second["created"] is False
     assert second["document"]["id"] == first.json()["document"]["id"]
