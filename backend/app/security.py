@@ -23,11 +23,11 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def create_jwt(user_id: int, company_id: int, role: str) -> str:
+def create_jwt(user_id: int, company_id: int, role: str, auth_version: int = 0) -> str:
     header = {"alg": "HS256", "typ": "JWT"}
     now = int(time.time())
     payload = {"sub": str(user_id), "company_id": company_id, "role": role,
-               "iat": now, "exp": now + JWT_EXPIRE_MINUTES * 60}
+               "iat": now, "exp": now + JWT_EXPIRE_MINUTES * 60, "auth_version": auth_version}
     signing = f"{_b64url(json.dumps(header, separators=(',', ':')).encode())}.{_b64url(json.dumps(payload, separators=(',', ':')).encode())}"
     sig = hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest()
     return f"{signing}.{_b64url(sig)}"
@@ -55,6 +55,7 @@ def decode_jwt(token: str):
         issued_at = data.get("iat")
         expires_at = data.get("exp")
         role = data.get("role")
+        auth_version = data.get("auth_version")
         now = int(time.time())
         if not isinstance(subject, str) or not subject.isdecimal() or int(subject) <= 0:
             return None
@@ -65,6 +66,8 @@ def decode_jwt(token: str):
         if issued_at > now + 60 or expires_at <= now or expires_at <= issued_at:
             return None
         if not isinstance(role, str) or not role:
+            return None
+        if type(auth_version) is not int or auth_version < 0:
             return None
         return data
     except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
