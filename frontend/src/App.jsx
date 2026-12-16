@@ -987,6 +987,12 @@ function CrudForm({ endpoint, fields, record, title, onClose, onDone, method }) 
                           setForm({ ...form, [f.key]: next });
                         }} />
                       </Field>
+                      <Field label={t('discountPercent')}>
+                        <input type="number" min="0" max="100" step="any" value={line.discount_percent ?? 0} onChange={(e) => {
+                          const next = [...form[f.key]]; next[index] = { ...line, discount_percent: e.target.value };
+                          setForm({ ...form, [f.key]: next });
+                        }} />
+                      </Field>
                     </div>
                     <div className="row">
                       <span className="spacer" />
