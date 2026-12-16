@@ -18,16 +18,33 @@ export function lineAmounts(line = {}) {
   return { net, tax, total: round2(net + tax) };
 }
 
-export function computeTotals(lines = []) {
+export function computeTotals(lines = [], options = {}) {
+  const discountPercent = Math.min(100, Math.max(0, Number(options.discountPercent) || 0));
+  const documentDiscount = discountPercent / 100;
+  const shipping = Math.max(0, Number(options.shipping) || 0);
+  const taxInclusive = options.taxInclusive === true;
+  const reverseCharge = options.reverseCharge === true;
   let subtotal = 0;
   let taxTotal = 0;
   const enriched = lines.map((line) => {
-    const a = lineAmounts(line);
-    subtotal = round2(subtotal + a.net);
-    taxTotal = round2(taxTotal + a.tax);
-    return { ...line, line_total: a.total };
+    const quantity = Number(line.quantity) || 0;
+    const unitPrice = Number(line.unit_price) || 0;
+    const lineDiscount = Math.min(100, Math.max(0, Number(line.discount_percent) || 0)) / 100;
+    const taxRate = reverseCharge ? 0 : Math.max(0, Number(line.tax_rate) || 0) / 100;
+    const gross = quantity * unitPrice * (1 - lineDiscount);
+    const taxable = taxInclusive && taxRate > 0 ? gross / (1 + taxRate) : gross;
+    const tax = taxInclusive && taxRate > 0 ? gross - taxable : taxable * taxRate;
+    const taxableAfterDiscount = taxable * (1 - documentDiscount);
+    const taxAfterDiscount = tax * (1 - documentDiscount);
+    const lineTotal = round2(taxableAfterDiscount + taxAfterDiscount);
+    subtotal += taxable;
+    taxTotal += taxAfterDiscount;
+    return { ...line, line_total: lineTotal };
   });
-  return { lines: enriched, subtotal, tax_total: taxTotal, total: round2(subtotal + taxTotal) };
+  subtotal = round2(subtotal);
+  taxTotal = round2(taxTotal);
+  const total = round2(subtotal * (1 - documentDiscount) + taxTotal + shipping);
+  return { lines: enriched, subtotal, tax_total: taxTotal, total };
 }
 
 export function fmtMoney(locale, amount, currency = 'USD') {
