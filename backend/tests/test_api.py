@@ -915,7 +915,7 @@ def test_reports_and_csv(client, owner):
     assert credit_row["balance_due"] == -10
     assert sales["totals"]["USD"]["paid"] == 0
     collections = client.get("/api/reports/collections", headers=h).json()
-    assert collections["totals"]["USD"]["total"] == 0
+    assert collections["totals"]["USD"]["collected"] == 0
     aging = client.get("/api/reports/aging", headers=h).json()
     assert aging["rows"][0]["days_31_60"] == 90
     assert aging["totals"]["USD"]["total"] == 90
