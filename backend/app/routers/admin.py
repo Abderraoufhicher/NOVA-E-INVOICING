@@ -172,11 +172,19 @@ async def put_tax(request: Request, user: User = Depends(require_write),
         fields = body["required_fields"]
         if not isinstance(fields, list) or len(fields) > 50:
             raise HTTPException(422, "required_fields must be an array with at most 50 entries")
+        allowed_required_fields = {
+            "company_name", "company_tax_id", "company_address", "company_email",
+            "customer_name", "customer_tax_id", "customer_address",
+            "supplier_name", "supplier_tax_id", "supplier_address",
+            "document_number", "issue_date", "due_date", "currency",
+        }
         normalized_fields = []
         for field in fields:
             if not isinstance(field, str) or not field.strip() or len(field.strip()) > 100:
                 raise HTTPException(422, "required_fields entries must be non-empty strings of at most 100 characters")
             value = field.strip()
+            if value not in allowed_required_fields:
+                raise HTTPException(422, f"Unsupported required tax field: {value}")
             if value not in normalized_fields:
                 normalized_fields.append(value)
         ts.required_fields = normalized_fields
@@ -211,7 +219,7 @@ def compliance(user: User = Depends(current_user), db: Session = Depends(get_db)
     issued = db.query(Document).filter(Document.company_id == user.company_id,
                                        Document.status.in_(ISSUED)).all()
     for doc in issued[:100]:
-        for e in adapter.validate(company, doc):
+        for e in adapter.validate(company, doc, ts):
             errors.append({"document_id": doc.id, "number": doc.number, "error": e})
     submissions = db.query(ComplianceSubmission).filter_by(company_id=user.company_id).all()
     return {"completeness": completeness, "missing": missing,
