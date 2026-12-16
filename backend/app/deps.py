@@ -1,23 +1,60 @@
+import hashlib
+import threading
 import time
 from collections import defaultdict
+
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
-from .config import PLATFORM_ADMIN_EMAILS, PLANS
+from redis import Redis
+from redis.exceptions import RedisError
+
+from .config import APP_ENV, PLATFORM_ADMIN_EMAILS, PLANS, REDIS_URL
 from .db import get_db
 from .models import Company, Document, User, Customer
 from .security import decode_jwt
 from datetime import date
 
 _rate = defaultdict(list)
+_rate_lock = threading.Lock()
+_last_cleanup = 0.0
+_redis = Redis.from_url(REDIS_URL, socket_connect_timeout=1, socket_timeout=1) if REDIS_URL else None
 
 
 def rate_limit(key: str, limit=20, window=60):
-    now = time.time()
-    hits = [t for t in _rate[key] if now - t < window]
-    if len(hits) >= limit:
-        raise HTTPException(429, "Too many attempts; try again later")
-    hits.append(now)
-    _rate[key] = hits
+    """Use a shared Redis fixed-window counter in production; bounded local fallback in dev/tests."""
+    if _redis is not None:
+        digest = hashlib.sha256(key.encode()).hexdigest()
+        bucket = int(time.time() // window)
+        redis_key = f"nova:rate:{window}:{bucket}:{digest}"
+        try:
+            hits = _redis.incr(redis_key)
+            if hits == 1:
+                _redis.expire(redis_key, window + 1)
+        except RedisError:
+            if APP_ENV in {"production", "prod"}:
+                raise HTTPException(503, "Rate limiting service is temporarily unavailable")
+        else:
+            if hits > limit:
+                raise HTTPException(429, "Too many attempts; try again later")
+            return
+
+    now = time.monotonic()
+    global _last_cleanup
+    with _rate_lock:
+        if now - _last_cleanup > max(window, 30):
+            for existing_key, timestamps in list(_rate.items()):
+                recent = [stamp for stamp in timestamps if now - stamp < window]
+                if recent:
+                    _rate[existing_key] = recent
+                else:
+                    _rate.pop(existing_key, None)
+            _last_cleanup = now
+        if key not in _rate and len(_rate) >= 10000:
+            raise HTTPException(503, "Rate limiting capacity reached; try again later")
+        hits = _rate[key]
+        if len(hits) >= limit:
+            raise HTTPException(429, "Too many attempts; try again later")
+        hits.append(now)
 
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:
@@ -30,6 +67,8 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     user = db.get(User, int(payload["sub"]))
     if not user or not user.active:
         raise HTTPException(401, "User not found or inactive")
+    if payload["company_id"] != user.company_id:
+        raise HTTPException(401, "Token is no longer valid")
     tenant_company_id = getattr(request.state, "tenant_company_id", None)
     if tenant_company_id and tenant_company_id != user.company_id:
         raise HTTPException(403, "Token does not belong to this workspace")
