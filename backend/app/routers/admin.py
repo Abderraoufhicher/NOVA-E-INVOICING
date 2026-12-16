@@ -132,18 +132,64 @@ async def put_tax(request: Request, user: User = Depends(require_write),
     if user.role == "sales":
         raise HTTPException(403, "Sales role has no access to tax settings")
     body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Tax settings must be an object")
     ts = get_tax(db, user.company_id)
-    for f in ("country", "tax_id", "rates", "required_fields"):
-        if f in body:
-            setattr(ts, f, body[f])
-    for f in ("tax_inclusive", "reverse_charge"):
-        if f in body:
-            setattr(ts, f, bool(body[f]))
+    if "country" in body:
+        country = body["country"]
+        if not isinstance(country, str) or len(country.strip()) > 100:
+            raise HTTPException(422, "country must be a string of at most 100 characters")
+        ts.country = country.strip()
+    if "tax_id" in body:
+        tax_id = body["tax_id"]
+        if not isinstance(tax_id, str) or len(tax_id.strip()) > 100:
+            raise HTTPException(422, "tax_id must be a string of at most 100 characters")
+        ts.tax_id = tax_id.strip()
+    if "rates" in body:
+        rates = body["rates"]
+        if not isinstance(rates, list) or len(rates) > 50:
+            raise HTTPException(422, "rates must be an array with at most 50 entries")
+        normalized, names = [], set()
+        for index, item in enumerate(rates, start=1):
+            if not isinstance(item, dict):
+                raise HTTPException(422, f"Tax rate {index} must be an object")
+            name = item.get("name")
+            if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
+                raise HTTPException(422, f"Tax rate {index} requires a name of at most 80 characters")
+            key = name.strip().casefold()
+            if key in names:
+                raise HTTPException(422, "Tax rate names must be unique")
+            names.add(key)
+            try:
+                rate = D(item.get("rate"))
+            except Exception:
+                raise HTTPException(422, f"Tax rate {index} must be a valid number")
+            if not rate.is_finite() or rate < 0 or rate > 100:
+                raise HTTPException(422, f"Tax rate {index} must be between 0 and 100")
+            normalized.append({"name": name.strip(), "rate": float(rate)})
+        ts.rates = normalized
+    if "required_fields" in body:
+        fields = body["required_fields"]
+        if not isinstance(fields, list) or len(fields) > 50:
+            raise HTTPException(422, "required_fields must be an array with at most 50 entries")
+        normalized_fields = []
+        for field in fields:
+            if not isinstance(field, str) or not field.strip() or len(field.strip()) > 100:
+                raise HTTPException(422, "required_fields entries must be non-empty strings of at most 100 characters")
+            value = field.strip()
+            if value not in normalized_fields:
+                normalized_fields.append(value)
+        ts.required_fields = normalized_fields
+    for field in ("tax_inclusive", "reverse_charge"):
+        if field in body:
+            if type(body[field]) is not bool:
+                raise HTTPException(422, f"{field} must be a boolean")
+            setattr(ts, field, body[field])
     company = db.get(Company, user.company_id)
-    if body.get("tax_id"):
-        company.tax_id = body["tax_id"]
-    if body.get("country"):
-        company.country = body["country"]
+    if "tax_id" in body:
+        company.tax_id = ts.tax_id
+    if "country" in body:
+        company.country = ts.country
     audit(db, user.company_id, user.id, "tax.settings.update", "tax_settings", ts.id)
     db.commit(); db.refresh(ts)
     return tax_out(ts)
