@@ -98,9 +98,9 @@ jobs:
           done
           test "$healthy" -eq 1
           python -c 'import json; d=json.load(open("/tmp/nova-health.json")); assert d["status"] == "ok" and d["database"] == "ok"'
-          tenant_cors=$(curl -fsSI -H 'Origin: https://smoke-test.example.com' http://127.0.0.1:8000/health)
+          tenant_cors=$(curl -fsS -D - -o /dev/null -H 'Origin: https://smoke-test.example.com' http://127.0.0.1:8000/health)
           printf '%s' "$tenant_cors" | grep -qi '^access-control-allow-origin: https://smoke-test.example.com'
-          untrusted_cors=$(curl -sSI -H 'Origin: https://untrusted.invalid' http://127.0.0.1:8000/health)
+          untrusted_cors=$(curl -sS -D - -o /dev/null -H 'Origin: https://untrusted.invalid' http://127.0.0.1:8000/health)
           if printf '%s' "$untrusted_cors" | grep -qi '^access-control-allow-origin:'; then
             echo "Unexpected CORS permission for untrusted origin" >&2
             exit 1
