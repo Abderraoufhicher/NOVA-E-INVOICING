@@ -280,6 +280,8 @@ def test_purchase_validation_and_paid_record_protection(client, owner):
             f"/api/purchases/{created['id']}/pay", headers=h,
             json={"amount": invalid_amount})
         assert invalid_payment.status_code == 422
+    assert client.post(f"/api/purchases/{created['id']}/pay", headers=h,
+                       json={"amount": 1, "method": "crypto"}).status_code == 422
     paid = client.post(f"/api/purchases/{created['id']}/pay", headers=h,
                        json={"amount": 20, "method": "bank_transfer", "reference": "BANK-001"})
     assert paid.status_code == 200 and paid.json()["balance_due"] == 90
