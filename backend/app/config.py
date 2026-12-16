@@ -12,8 +12,11 @@ SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SMTP_FROM = os.getenv("SMTP_FROM", "")
 CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+REDIS_URL = os.getenv("REDIS_URL", "")
 
 if APP_ENV in {"production", "prod"}:
+    if not REDIS_URL:
+        raise RuntimeError("Production requires REDIS_URL for shared rate limiting.")
     if JWT_SECRET == "dev-only-change-me-in-production-please" or len(JWT_SECRET) < 32:
         raise RuntimeError("Production requires a unique JWT_SECRET of at least 32 characters.")
     if not CORS_ORIGINS or "*" in CORS_ORIGINS:
