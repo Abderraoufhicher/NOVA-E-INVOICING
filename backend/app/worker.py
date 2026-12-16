@@ -93,6 +93,7 @@ def run_recurring_jobs(redis_client, today):
                 if not operator:
                     logger.error("No owner/admin available for recurring schedule %s", recurring_id)
                     db.rollback()
+                    extend_lock(redis_client, key, token, 15 * 60)
                     continue
                 document, created = generate_recurring_document(db, operator, schedule, today)
                 if document:
@@ -104,8 +105,8 @@ def run_recurring_jobs(redis_client, today):
                     db.rollback()
             except Exception:
                 db.rollback()
-                release(redis_client, key, token)
-                logger.exception("Recurring schedule %s failed", recurring_id)
+                extend_lock(redis_client, key, token, 15 * 60)
+                logger.exception("Recurring schedule %s failed; retry delayed for 15 minutes", recurring_id)
 
 
 def run_reminder_jobs(redis_client, today):
@@ -122,7 +123,7 @@ def run_reminder_jobs(redis_client, today):
                 if not operator:
                     logger.warning("No owner/admin available for reminder company %s", company_id)
                     db.rollback()
-                    release(redis_client, key, token)
+                    extend_lock(redis_client, key, token, 15 * 60)
                     continue
                 created = process_due_reminders(db, operator, today)
                 db.commit()
@@ -132,8 +133,8 @@ def run_reminder_jobs(redis_client, today):
                     logger.info("Created %s reminder(s) for company %s", len(created), company_id)
             except Exception:
                 db.rollback()
-                release(redis_client, key, token)
-                logger.exception("Reminder automation failed for company %s", company_id)
+                extend_lock(redis_client, key, token, 5 * 60)
+                logger.exception("Reminder automation failed for company %s; retry delayed", company_id)
 
 
 def main():
