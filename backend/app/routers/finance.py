@@ -262,13 +262,12 @@ def create_reminder(db, company, doc, offset, settings):
     return log, True
 
 
-@router.post("/api/reminders/run")
-def run_reminders(user: User = Depends(require_write), db: Session = Depends(get_db)):
+def process_due_reminders(db, user, today=None):
+    today = today or date.today()
     company = db.get(Company, user.company_id)
     settings = get_settings(db, user.company_id)
     created = []
-    if settings.enabled:
-        today = date.today()
+    if settings.enabled and company:
         docs = db.query(Document).filter(
             Document.company_id == user.company_id, Document.doc_type == "invoice",
             Document.status.in_(["issued", "sent", "partially_paid"])).all()
@@ -277,13 +276,19 @@ def run_reminders(user: User = Depends(require_write), db: Session = Depends(get
                 continue
             for offset in settings.offsets_days or []:
                 trigger = doc.due_date + timedelta(days=int(offset))
-                # Fire when the trigger day has arrived (catches missed runs);
-                # dedupe is by (document, offset, channel).
+                # Catch up missed runs; create_reminder deduplicates by document/offset/channel.
                 if trigger <= today:
                     log, was_created = create_reminder(db, company, doc, int(offset), settings)
                     if was_created:
                         created.append(log_out(log))
-    audit(db, user.company_id, user.id, "reminders.run", "reminders", None, f"created {len(created)}")
+    audit(db, user.company_id, user.id, "reminders.run", "reminders", None,
+          f"created {len(created)}")
+    return created
+
+
+@router.post("/api/reminders/run")
+def run_reminders(user: User = Depends(require_write), db: Session = Depends(get_db)):
+    created = process_due_reminders(db, user)
     db.commit()
     return {"ok": True, "created": len(created), "logs": created}
 
@@ -371,24 +376,20 @@ def delete_recurring(rid: int, user: User = Depends(require_write), db: Session 
     return {"ok": True}
 
 
-@router.post("/api/recurring/{rid}/run", status_code=201)
-def run_recurring(rid: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
-    # Serialize concurrent scheduler/manual requests for the same schedule.
-    r = db.query(Recurring).filter_by(id=rid, company_id=user.company_id).with_for_update().first()
-    if not r:
-        raise HTTPException(404, "Not found")
+def generate_recurring_document(db, user, r, today=None):
+    today = today or date.today()
     if not r.active:
         raise HTTPException(409, "Recurring schedule is inactive")
-    today = date.today()
-    # Idempotent: a second run before the next scheduled date returns the
-    # document already generated for the current period.
+    # Idempotent retry: return the already-generated period when the schedule advanced.
     if r.last_document_id and r.next_date and r.next_date > today \
             and r.last_generated_for and r.last_generated_for <= today:
-        existing = db.get(Document, r.last_document_id)
+        existing = db.query(Document).filter_by(
+            id=r.last_document_id, company_id=user.company_id).first()
         if existing:
-            return {"created": False, "document": document_out(existing),
-                    "recurring": recurring_out(r)}
+            return existing, False
     scheduled_for = r.next_date or today
+    if scheduled_for > today:
+        return None, False
     body = {"doc_type": r.doc_type or "invoice", "customer_id": r.customer_id,
             "issue_date": scheduled_for.isoformat(),
             "due_date": (scheduled_for + timedelta(days=r.due_days or 30)).isoformat(),
@@ -405,5 +406,17 @@ def run_recurring(rid: int, user: User = Depends(require_write), db: Session = D
     r.last_generated_for = scheduled_for
     r.next_date = add_interval(scheduled_for, r.interval)
     audit(db, user.company_id, user.id, "recurring.run", "recurring", r.id, f"doc {doc.id}")
+    return doc, True
+
+
+@router.post("/api/recurring/{rid}/run", status_code=201)
+def run_recurring(rid: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
+    # Serialize concurrent scheduler/manual requests for the same schedule.
+    r = db.query(Recurring).filter_by(id=rid, company_id=user.company_id).with_for_update().first()
+    if not r:
+        raise HTTPException(404, "Not found")
+    doc, created = generate_recurring_document(db, user, r)
+    if not doc:
+        raise HTTPException(409, "Recurring schedule is not due yet")
     db.commit(); db.refresh(doc); db.refresh(r)
-    return {"created": True, "document": document_out(doc), "recurring": recurring_out(r)}
+    return {"created": created, "document": document_out(doc), "recurring": recurring_out(r)}
