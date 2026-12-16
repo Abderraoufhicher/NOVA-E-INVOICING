@@ -249,13 +249,14 @@ def document_pdf(company, doc):
     purchase_document = bool(doc.supplier_id and not doc.customer_id)
     supplier = doc.supplier if purchase_document else None
     company_name = company.legal_name or company.name
+    company_address = ", ".join(part for part in (company.address, company.city, company.country) if part)
     recipient_name = company_name if purchase_document else (doc.customer.name if doc.customer else "")
     recipient_tax_id = company.tax_id if purchase_document else (doc.customer.tax_id if doc.customer else "")
-    recipient_address = company.address if purchase_document else (doc.customer.address if doc.customer else "")
+    recipient_address = company_address if purchase_document else (doc.customer.address if doc.customer else "")
     recipient_registration = company.registration_number if purchase_document else ""
     issuer_name = supplier.name if supplier else company_name
     issuer_tax_id = supplier.tax_id if supplier else company.tax_id
-    issuer_address = supplier.address if supplier else company.address
+    issuer_address = supplier.address if supplier else company_address
     issuer_registration = "" if supplier else company.registration_number
     buffer = BytesIO()
     pdf = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=38, leftMargin=38,
