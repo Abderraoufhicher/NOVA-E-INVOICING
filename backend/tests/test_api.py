@@ -115,7 +115,7 @@ def test_company_and_branding(client, owner):
         assert client.patch("/api/company", headers=owner["headers"],
                             json=payload).status_code == 422
     r = client.patch("/api/company", headers=owner["headers"], json={
-        "brand_color": "#ff0000", "tax_id": "TAX1", "invoice_prefix": "ACME",
+        "brand_color": "#ff0000", "tax_id": "TAX1", "invoice_prefix": "ACME", "default_tax_rate": 7.5,
         "legal_name": "Acme Legal LLC", "website": "https://acme.example",
         "city": "Dubai", "country": "AE", "address": "Business Bay",
         "registration_number": "REG-100",
@@ -127,6 +127,14 @@ def test_company_and_branding(client, owner):
     assert r.json()["registration_number"] == "REG-100"
     assert r.json()["bank_details"] == "IBAN AE000000000000"
     assert r.json()["footer_text"] == "Thank you for your business"
+    assert r.json()["default_tax_rate"] == 7.5
+    default_tax_customer = make_customer(client, owner["headers"], name="Default VAT customer")
+    default_tax_doc = client.post("/api/documents", headers=owner["headers"], json={
+        "doc_type": "invoice", "customer_id": default_tax_customer["id"],
+        "lines": [{"description": "Default VAT line", "quantity": 1, "unit_price": 100}],
+    })
+    assert default_tax_doc.status_code == 201
+    assert default_tax_doc.json()["tax_total"] == 7.5
     branding = client.get("/api/company/branding", headers=owner["headers"]).json()
     assert branding["brand_color"] == "#ff0000"
     tax_settings = client.get("/api/tax/settings", headers=owner["headers"]).json()
