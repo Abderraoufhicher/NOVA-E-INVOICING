@@ -46,9 +46,7 @@ function Logo() {
   const logoUrl = me?.company?.logo_url;
   const label = me?.company?.name || t('brandShort');
   return <a className="logo" href="#/">
-    <span className="mark">{logoUrl
-      ? <img src={logoUrl} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />
-      : '◆'}</span>{label}
+    <span className="mark">◆{logoUrl && <img src={logoUrl} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}</span>{label}
   </a>;
 }
 
