@@ -290,7 +290,7 @@ const ENTRIES = {
   discountPercent: ['Discount (%)', 'الخصم (%)', 'Remise (%)'],
   shipping: ['Shipping', 'الشحن', 'Livraison'],
   autoIssue: ['Issue invoices automatically', 'إصدار الفواتير تلقائيًا', 'Émettre les factures automatiquement'],
-  invoiceLinesJson: ['Invoice lines (JSON)', 'بنود الفاتورة (JSON)', 'Lignes de facture (JSON)'],
+  invoiceLines: ['Invoice lines', 'بنود الفاتورة', 'Lignes de facture'],
   frequency: ['Frequency', 'التكرار', 'Fréquence'],
   weekly: ['Weekly', 'أسبوعي', 'Hebdomadaire'],
   monthly: ['Monthly', 'شهري', 'Mensuel'],
