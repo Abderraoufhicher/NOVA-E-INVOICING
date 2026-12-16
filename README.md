@@ -6,3 +6,8 @@ Backend: `cd backend && python -m venv .venv && .venv/bin/pip install -r require
 Frontend: `cd frontend && npm install && npm run dev`
 Docker: `docker compose up --build` (runs the one-shot migration service first, then starts API, frontend, PostgreSQL, Redis, and the background automation worker)
 Docs: docs/DEPLOYMENT.md, docs/ARCHITECTURE.md. No government e-invoicing submission/certification is claimed; UBL 2.1 generation + adapter architecture included. Email/payment gateways require provider credentials (adapters included, sandbox/log defaults).
+
+
+## Production readiness
+
+See [the production readiness checklist](docs/PRODUCTION-READINESS.md) for implemented capabilities and external release gates.
