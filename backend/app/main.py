@@ -14,6 +14,7 @@ app = FastAPI(title="NOVA E-Invoicing API", version="1.0.0",
                           "UBL XML generation only; no government submission.")
 
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS,
+                   allow_origin_regex=config.CORS_ORIGIN_REGEX or None,
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
