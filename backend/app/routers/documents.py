@@ -109,6 +109,8 @@ def validate_parties(db, company_id, body):
             raise HTTPException(422, f"{field} must be a positive integer")
         get_tenant(db, model, value, company_id)
         body[field] = value
+    if body.get("customer_id") and body.get("supplier_id"):
+        raise HTTPException(422, "A document must reference either a customer or a supplier, not both")
 
 
 def build_document(db, user, body, source=None):
