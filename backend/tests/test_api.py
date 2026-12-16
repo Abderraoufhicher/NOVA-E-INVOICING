@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from xml.etree import ElementTree as ET
 from conftest import make_customer, make_invoice, register
 
@@ -367,6 +367,40 @@ def test_reminders_dedupe(client, owner):
     r = client.post(f"/api/documents/{doc_id}/remind", headers=h).json()
     assert r["created"] is False
 
+
+
+
+def test_reminder_catchup_sends_only_latest_missed_offset(client, owner):
+    h = owner["headers"]
+    customer = make_customer(client, h)
+    due = (date.today() - timedelta(days=10)).isoformat()
+    make_invoice(client, h, customer["id"], due_date=due)
+    client.put("/api/reminders/settings", headers=h,
+               json={"enabled": True, "offsets_days": [-3, 0, 7, 14], "channel": "email"})
+    result = client.post("/api/reminders/run", headers=h).json()
+    assert result["created"] == 1
+    logs = client.get("/api/reminders/logs", headers=h).json()
+    assert len(logs) == 1 and logs[0]["offset_days"] == 7
+
+
+def test_failed_reminder_delivery_retries_after_24_hours(client, owner, db):
+    h = owner["headers"]
+    customer = make_customer(client, h)
+    make_invoice(client, h, customer["id"], due_date=date.today().isoformat())
+    client.put("/api/reminders/settings", headers=h,
+               json={"enabled": True, "offsets_days": [0], "channel": "email"})
+    first = client.post("/api/reminders/run", headers=h).json()
+    assert first["created"] == 1
+    from app.models import ReminderLog
+    log = db.query(ReminderLog).filter_by(company_id=owner["company"]["id"]).one()
+    log.created_at = datetime.utcnow() - timedelta(days=2)
+    db.commit()
+    retry = client.post("/api/reminders/run", headers=h).json()
+    assert retry["created"] == 1
+    logs = client.get("/api/reminders/logs", headers=h).json()
+    assert len(logs) == 1 and logs[0]["status"] == "failed"
+    immediate = client.post("/api/reminders/run", headers=h).json()
+    assert immediate["created"] == 0
 
 
 def test_recurring_schedule_rejects_invalid_data_and_foreign_customers(client, owner):
