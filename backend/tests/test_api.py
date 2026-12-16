@@ -62,6 +62,18 @@ def test_password_reset_flow(client, db, monkeypatch):
     assert unknown.json() == r.json()
 
 
+
+def test_logout_revokes_all_existing_access_tokens(client):
+    owner = register(client)
+    assert client.get("/api/auth/me", headers=owner["headers"]).status_code == 200
+    response = client.post("/api/auth/logout", headers=owner["headers"])
+    assert response.status_code == 200 and response.json() == {"ok": True}
+    assert client.get("/api/auth/me", headers=owner["headers"]).status_code == 401
+    login = client.post("/api/auth/login", json={"email": owner["email"], "password": "password123"})
+    assert login.status_code == 200
+    fresh = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert client.get("/api/auth/me", headers=fresh).status_code == 200
+
 def test_tenant_isolation_idor(client):
     a, b = register(client), register(client)
     cust = make_customer(client, a["headers"])
