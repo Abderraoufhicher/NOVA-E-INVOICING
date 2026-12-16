@@ -285,7 +285,7 @@ DEFAULT_TEMPLATES = {"ar": "تذكير: الفاتورة {number} بمبلغ {am
 def get_settings(db, company_id):
     s = db.query(ReminderSettings).filter_by(company_id=company_id).first()
     if not s:
-        s = ReminderSettings(company_id=company_id, enabled=True, offsets_days=[-3, 0, 7, 14],
+        s = ReminderSettings(company_id=company_id, enabled=False, offsets_days=[-3, 0, 7, 14],
                              channel="email", max_reminders=3, templates=dict(DEFAULT_TEMPLATES))
         db.add(s); db.flush()
     return s
