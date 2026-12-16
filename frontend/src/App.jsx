@@ -1118,7 +1118,7 @@ function PurchasePaymentsHistory({ record, onClose, onChanged }) {
             <tr key={payment.id}>
               <td className="num">{fmtDate(locale, payment.date)}</td>
               <td className="num">{fmtMoney(locale, payment.amount, record.currency)}</td>
-              <td>{payment.method}</td><td>{payment.reference || '—'}</td>
+              <td>{t(({ cash: 'methodCash', bank_transfer: 'methodBank', card: 'methodCard', other: 'methodOther' })[payment.method] || 'methodOther')}</td><td>{payment.reference || '—'}</td>
               <td><StatusBadge status={payment.status} /></td>
               <td>{payment.status === 'completed' && (
                 <button className="btn danger sm" onClick={() => refund(payment)}>{t('refund')}</button>
