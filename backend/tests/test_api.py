@@ -890,6 +890,12 @@ def test_reports_and_csv(client, owner):
     doc = make_invoice(client, h, cust["id"],
                        due_date=(date.today() - timedelta(days=40)).isoformat())
     client.post("/api/payments", headers=h, json={"document_id": doc["id"], "amount": 10})
+    credit = client.post(f"/api/documents/{doc['id']}/convert", headers=h,
+                         json={"target_type": "credit_note"}).json()
+    assert client.post(f"/api/documents/{credit['id']}/issue", headers=h).status_code == 200
+    refund = client.post(f"/api/credit-notes/{credit['id']}/refund", headers=h,
+                         json={"amount": 10})
+    assert refund.status_code == 200
     client.post("/api/purchases", headers=h,
                 json={"amount": 20, "tax_amount": 2, "category": "rent", "currency": "USD"})
     client.post("/api/purchases", headers=h,
@@ -899,6 +905,11 @@ def test_reports_and_csv(client, owner):
         r = client.get(f"/api/reports/{name}", headers=h)
         assert r.status_code == 200, name
         assert "rows" in r.json() and "totals" in r.json()
+    sales = client.get("/api/reports/sales", headers=h).json()
+    credit_row = next(row for row in sales["rows"] if row["doc_type"] == "credit_note")
+    assert credit_row["total"] == -110 and credit_row["paid"] == -10
+    assert credit_row["balance_due"] == -100
+    assert sales["totals"]["USD"]["paid"] == 0
     aging = client.get("/api/reports/aging", headers=h).json()
     assert aging["rows"][0]["days_31_60"] == 100
     assert aging["totals"]["USD"]["total"] == 100
