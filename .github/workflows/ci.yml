@@ -79,3 +79,30 @@ jobs:
         run: docker build -t nova-einvoicing-backend:ci ./backend
       - name: Build frontend container
         run: docker build --build-arg VITE_API_BASE_URL=https://api.example.com -t nova-einvoicing-frontend:ci ./frontend
+      - name: Run full Docker Compose smoke test
+        run: |
+          set -euo pipefail
+          trap 'docker compose down -v' EXIT
+          docker compose run --rm backend alembic upgrade head
+          docker compose up -d
+          healthy=0
+          for attempt in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8000/health >/tmp/nova-health.json; then
+              healthy=1
+              break
+            fi
+            sleep 3
+          done
+          test "$healthy" -eq 1
+          python -c 'import json; d=json.load(open("/tmp/nova-health.json")); assert d["status"] == "ok" and d["database"] == "ok"'
+          curl -fsS http://127.0.0.1:8000/openapi.json >/tmp/nova-openapi.json
+          curl -fsS http://127.0.0.1:3000/ >/tmp/nova-frontend.html
+          grep -q 'NOVA E-Invoicing' /tmp/nova-frontend.html
+          response=$(curl -fsS -X POST http://127.0.0.1:8000/api/auth/register \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"smoke@example.com","password":"smoke-password-123","company_name":"Smoke Test","slug":"smoke-test"}')
+          token=$(printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          curl -fsS http://127.0.0.1:8000/api/auth/me \
+            -H "Authorization: Bearer $token" \
+            -H 'Host: smoke-test.example.com' |
+            python -c 'import json,sys; d=json.load(sys.stdin); assert d["company"]["slug"] == "smoke-test"'
