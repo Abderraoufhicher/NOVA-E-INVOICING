@@ -305,9 +305,9 @@ def test_supplier_invoice_ubl_party_orientation_and_payment_boundary(client, own
     customer = make_customer(client, h, name="Output tax customer")
     make_invoice(client, h, customer["id"])
     tax_report = client.get("/api/reports/tax", headers=h).json()
-    assert tax_report["totals"]["output_tax"] == 10
-    assert tax_report["totals"]["input_tax"]["USD"] == 5
-    assert tax_report["totals"]["net_tax"] == 5
+    assert tax_report["totals"]["USD"]["output_tax"] == 10
+    assert tax_report["totals"]["USD"]["input_tax"] == 5
+    assert tax_report["totals"]["USD"]["net_tax"] == 5
 
 
 def test_credit_and_debit_notes_adjust_receivables_and_aging_reports(client, owner):
