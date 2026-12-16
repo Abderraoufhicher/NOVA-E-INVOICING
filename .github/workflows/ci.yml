@@ -2,7 +2,7 @@ name: CI
 on: [push, pull_request]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   backend:
@@ -48,17 +48,7 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: cd frontend && npm install
-      - name: Commit refreshed frontend lockfile
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add frontend/package-lock.json
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: align React Vite plugin with Vite 8"
-            git push
-          fi
+      - run: cd frontend && npm ci
       - name: Audit frontend dependencies
         run: cd frontend && npm audit --audit-level=moderate
       - run: cd frontend && npm test
