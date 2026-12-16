@@ -95,10 +95,20 @@ def set_lines(db, doc, lines):
 
 
 def validate_parties(db, company_id, body):
-    if body.get("customer_id"):
-        get_tenant(db, Customer, body["customer_id"], company_id)
-    if body.get("supplier_id"):
-        get_tenant(db, Supplier, body["supplier_id"], company_id)
+    for field, model in (("customer_id", Customer), ("supplier_id", Supplier)):
+        value = body.get(field)
+        if value in (None, ""):
+            continue
+        if isinstance(value, bool):
+            raise HTTPException(422, f"{field} must be a positive integer")
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            raise HTTPException(422, f"{field} must be a positive integer")
+        if value <= 0:
+            raise HTTPException(422, f"{field} must be a positive integer")
+        get_tenant(db, model, value, company_id)
+        body[field] = value
 
 
 def build_document(db, user, body, source=None):
