@@ -107,19 +107,16 @@ async def forgot(request: Request, db: Session = Depends(get_db)):
     email = str(body.get("email", "")).strip().lower()
     rate_limit(f"forgot:{request.client.host}:{email}", limit=10)
     user = db.query(User).filter_by(email=email).first()
-    email_sent = False
     if user:
         token = new_token()
         db.add(PasswordResetToken(user_id=user.id, token_hash=hash_token(token),
                                   expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=2)))
-        result, _ = send_email(db, user.company_id, email, "Reset your NOVA E-Invoicing password",
-                               f"Use this token to reset your password (valid 2 hours): {token}",
-                               kind="password_reset")
-        email_sent = result["email_sent"]
+        send_email(db, user.company_id, email, "Reset your NOVA E-Invoicing password",
+                   f"Use this token to reset your password (valid 2 hours): {token}",
+                   kind="password_reset")
         db.commit()
-    # Always succeed: do not reveal whether the account exists.
-    return {"ok": True, "email_sent": email_sent,
-            "message": "If the account exists, a reset email has been sent."}
+    # The response is deliberately identical whether the account exists or not.
+    return {"ok": True, "message": "If the account exists, password reset instructions will be sent."}
 
 
 @router.post("/api/auth/reset-password")
