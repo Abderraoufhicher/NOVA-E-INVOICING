@@ -1255,7 +1255,7 @@ function Recurring() {
         { key: 'name', label: 'scheduleName', required: true },
         { key: 'customer_id', label: 'customer', type: 'select', options: customerOptions },
         { key: 'doc_type', label: 'docType', type: 'select', default: 'invoice',
-          options: DOC_TYPES.map((docType) => ({ value: docType, labelKey: `doc_${docType}` })) },
+          options: [{ value: 'invoice', labelKey: 'doc_invoice' }] },
         { key: 'interval', label: 'frequency', type: 'select', default: 'monthly',
           options: ['weekly', 'monthly', 'quarterly', 'annual'].map((frequency) => ({
             value: frequency, labelKey: frequency === 'annual' ? 'yearly' : frequency,
