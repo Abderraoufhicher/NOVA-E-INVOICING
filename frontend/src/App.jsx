@@ -1766,9 +1766,9 @@ function Company() {
       setForm({
         name: c.name || '', legal_name: c.legal_name || '', email: c.email || '', phone: c.phone || '',
         website: c.website || '', address: c.address || '', city: c.city || '', country: c.country || 'AE',
-        currency: c.currency || 'USD', language: c.language || 'ar', tax_number: c.tax_number || c.tax_id || '',
+        currency: c.currency || 'USD', language: c.language || 'ar', tax_id: c.tax_id || '',
         registration_number: c.registration_number || '', invoice_prefix: c.invoice_prefix || '',
-        primary_color: c.primary_color || '#5b5bd6', logo_url: c.logo_url || '',
+        brand_color: c.brand_color || '#2563eb', logo_url: c.logo_url || '',
         bank_details: c.bank_details || '', footer_text: c.footer_text || '',
       });
     }
@@ -1798,13 +1798,13 @@ function Company() {
               <Field label={t('currency')}><select value={form.currency} onChange={(e) => set('currency', e.target.value)}>{CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
               <Field label={t('preferredLanguage')}><select value={form.language} onChange={(e) => set('language', e.target.value)}>
                 <option value="ar">العربية</option><option value="en">English</option><option value="fr">Français</option></select></Field>
-              <Field label={t('taxNumber')}><input value={form.tax_number} onChange={(e) => set('tax_number', e.target.value)} /></Field>
+              <Field label={t('taxNumber')}><input value={form.tax_id} onChange={(e) => set('tax_id', e.target.value)} /></Field>
               <Field label={t('registrationNumber')}><input value={form.registration_number} onChange={(e) => set('registration_number', e.target.value)} /></Field>
               <Field label={t('invoicePrefix')}><input value={form.invoice_prefix} onChange={(e) => set('invoice_prefix', e.target.value)} /></Field>
               <Field label={t('logoUrl')}><input value={form.logo_url} onChange={(e) => set('logo_url', e.target.value)} /></Field>
               <Field label={t('primaryColor')}>
-                <div className="row"><input type="color" style={{ width: 64, padding: 4, height: 46 }} value={form.primary_color} onChange={(e) => set('primary_color', e.target.value)} />
-                  <input value={form.primary_color} onChange={(e) => set('primary_color', e.target.value)} /></div>
+                <div className="row"><input type="color" style={{ width: 64, padding: 4, height: 46 }} value={form.brand_color} onChange={(e) => set('brand_color', e.target.value)} />
+                  <input value={form.brand_color} onChange={(e) => set('brand_color', e.target.value)} /></div>
               </Field>
             </div>
             {form.logo_url && <img src={form.logo_url} alt={t('branding')} style={{ maxHeight: 64, marginBlockEnd: 14 }} onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
