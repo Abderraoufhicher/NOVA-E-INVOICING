@@ -227,11 +227,13 @@ def document_pdf(company, doc):
             value = get_display(arabic_reshaper.reshape(value))
         return escape(value).replace("\n", "<br/>")
 
+    brand_hex = company.brand_color if re.fullmatch(r"#[0-9a-fA-F]{6}", company.brand_color or "") else "#203A5B"
+    brand_color = colors.HexColor(brand_hex)
     base = ParagraphStyle("NOVA-PDF", fontName="NOVAPDF", fontSize=9, leading=14,
                           alignment=align, textColor=colors.HexColor("#243247"))
     small = ParagraphStyle("NOVA-PDF-Small", parent=base, fontSize=8, leading=11)
     heading = ParagraphStyle("NOVA-PDF-Heading", parent=base, fontName="NOVAPDF-Bold",
-                             fontSize=18, leading=23, textColor=colors.HexColor("#14243A"))
+                             fontSize=18, leading=23, textColor=brand_color)
     section = ParagraphStyle("NOVA-PDF-Section", parent=base, fontName="NOVAPDF-Bold",
                              fontSize=11, leading=15)
     table_header = ParagraphStyle("NOVA-PDF-Table-Header", parent=small,
@@ -353,7 +355,7 @@ def document_pdf(company, doc):
     total_table = Table(totals, colWidths=[375, 105] if not rtl else [105, 375], hAlign="RIGHT" if rtl else "LEFT")
     total_table.setStyle(TableStyle([
         ("ALIGN", (0, 0), (-1, -1), "RIGHT" if rtl else "LEFT"),
-        ("LINEABOVE", (0, 4), (-1, 4), 0.8, colors.HexColor("#203A5B")),
+        ("LINEABOVE", (0, 4), (-1, 4), 0.8, brand_color),
         ("BACKGROUND", (0, 4), (-1, 4), colors.HexColor("#EEF3F8")),
         ("BACKGROUND", (0, 6), (-1, 6), colors.HexColor("#E5EDF6")),
         ("TOPPADDING", (0, 0), (-1, -1), 6),
