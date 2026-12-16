@@ -485,6 +485,7 @@ def test_recurring_schedule_rejects_invalid_data_and_foreign_customers(client, o
     invalid = [
         {**base, "interval": "daily"},
         {**base, "doc_type": "not-a-document"},
+        {**base, "doc_type": "credit_note"},
         {**base, "due_days": -1},
         {**base, "due_days": 3651},
         {**base, "auto_issue": "false"},
