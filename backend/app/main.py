@@ -1,6 +1,9 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi import HTTPException
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from . import config
 from .db import Base, SessionLocal, engine
 from .models import Company
@@ -41,7 +44,13 @@ async def tenant_hostname(request: Request, call_next):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "nova-e-invoicing"}
+    """Readiness check: report healthy only when the database accepts queries."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    return {"status": "ok", "service": "nova-e-invoicing", "database": "ok"}
 
 
 app.include_router(auth.router)
