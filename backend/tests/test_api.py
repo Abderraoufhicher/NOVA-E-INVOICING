@@ -239,11 +239,22 @@ def test_issued_immutable_and_credit_note_path(client, owner):
 
 def test_credit_notes_require_source_invoice_and_cannot_overcredit(client, owner):
     h = owner["headers"]
-    invoice = make_invoice(client, h)
+    source_customer = make_customer(client, h, name="Source customer")
+    invoice = make_invoice(client, h, source_customer["id"])
     no_source = client.post("/api/documents", headers=h, json={
         "doc_type": "credit_note",
         "lines": [{"description": "Credit", "quantity": 1, "unit_price": 10}]})
     assert no_source.status_code == 422
+    other_customer = make_customer(client, h, name="Different customer")
+    mismatched_customer = client.post("/api/documents", headers=h, json={
+        "doc_type": "credit_note", "source_document_id": invoice["id"],
+        "customer_id": other_customer["id"],
+        "lines": [{"description": "Credit", "quantity": 1, "unit_price": 10}]})
+    assert mismatched_customer.status_code == 422
+    mismatched_currency = client.post("/api/documents", headers=h, json={
+        "doc_type": "credit_note", "source_document_id": invoice["id"], "currency": "EUR",
+        "lines": [{"description": "Credit", "quantity": 1, "unit_price": 10}]})
+    assert mismatched_currency.status_code == 422
     foreign = register(client)
     foreign_invoice = make_invoice(client, foreign["headers"])
     cross_tenant = client.post("/api/documents", headers=h, json={
