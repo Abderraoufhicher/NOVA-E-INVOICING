@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from decimal import InvalidOperation
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from ..adapters import PaymentAdapter
@@ -115,11 +116,19 @@ async def create_payment(request: Request, user: User = Depends(require_write),
     body = await request.json()
     if not body.get("document_id"):
         raise HTTPException(422, "document_id is required")
-    doc = get_tenant(db, Document, body["document_id"], user.company_id)
+    doc = db.query(Document).filter(
+        Document.id == body["document_id"],
+        Document.company_id == user.company_id,
+    ).with_for_update().first()
+    if not doc:
+        raise HTTPException(404, "Not found")
     if doc.status in ("draft", "cancelled"):
         raise HTTPException(409, f"Cannot pay a {doc.status} document; issue it first")
-    amount = D(body.get("amount"))
-    if amount <= 0:
+    try:
+        amount = D(body.get("amount"))
+    except (InvalidOperation, ValueError, TypeError):
+        raise HTTPException(422, "amount must be a valid positive number")
+    if not amount.is_finite() or amount <= 0:
         raise HTTPException(422, "amount must be positive")
     balance = D(doc.total) - D(doc.paid_amount)
     if amount > balance:
@@ -141,10 +150,18 @@ async def create_payment(request: Request, user: User = Depends(require_write),
 
 @router.post("/api/payments/{pid}/refund")
 def refund_payment(pid: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
-    payment = get_tenant(db, Payment, pid, user.company_id)
+    payment = db.query(Payment).filter(
+        Payment.id == pid,
+        Payment.company_id == user.company_id,
+    ).with_for_update().first()
+    if not payment:
+        raise HTTPException(404, "Not found")
     if payment.status == "refunded":
         raise HTTPException(409, "Payment already refunded")
-    doc = db.get(Document, payment.document_id)
+    doc = db.query(Document).filter(
+        Document.id == payment.document_id,
+        Document.company_id == user.company_id,
+    ).with_for_update().first()
     payment.status = "refunded"
     if doc:
         doc.paid_amount = money(max(D(doc.paid_amount) - D(payment.amount), D(0)))
