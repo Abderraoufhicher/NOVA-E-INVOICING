@@ -176,6 +176,7 @@ class Purchase(Base):
     status = Column(String(30), default="unpaid")  # unpaid | paid | partially_paid
     paid_amount = Column(Numeric(14, 2), default=Decimal("0"))
     notes = Column(Text, default="")
+    supplier = relationship("Supplier")
     created_at = Column(DateTime, default=now)
 
 
