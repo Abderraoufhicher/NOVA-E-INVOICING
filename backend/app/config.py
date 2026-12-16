@@ -21,6 +21,9 @@ if APP_ENV in {"production", "prod"}:
         raise RuntimeError("Production requires a unique JWT_SECRET of at least 32 characters.")
     if not CORS_ORIGINS or "*" in CORS_ORIGINS:
         raise RuntimeError("Production requires explicit CORS_ORIGINS; wildcard origins are forbidden.")
+    if (BASE_DOMAIN == "localhost" or "." not in BASE_DOMAIN or
+            "/" in BASE_DOMAIN or ":" in BASE_DOMAIN or " " in BASE_DOMAIN):
+        raise RuntimeError("Production requires BASE_DOMAIN to be a public parent domain.")
     if JWT_EXPIRE_MINUTES < 5 or JWT_EXPIRE_MINUTES > 1440:
         raise RuntimeError("JWT_EXPIRE_MINUTES must be between 5 and 1440 in production.")
 
