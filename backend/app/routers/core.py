@@ -95,7 +95,50 @@ async def patch_company(request: Request, user: User = Depends(require_roles("ow
     return company_out(company)
 
 
-def _crud(router_, path, model, fields, out, decimal_fields=(), create_hook=None):
+def validate_party_payload(body):
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Party profile must be an object")
+    unknown = set(body) - set(PARTY_FIELDS)
+    if unknown:
+        raise HTTPException(422, f"Unsupported party fields: {', '.join(sorted(unknown))}")
+    limits = {"name": 255, "email": 255, "phone": 50, "tax_id": 100,
+              "address": 2000, "city": 120, "country": 100, "language": 10,
+              "currency": 10, "notes": 5000}
+    for field, limit in limits.items():
+        if field in body and body[field] is not None:
+            if not isinstance(body[field], str) or len(body[field]) > limit:
+                raise HTTPException(422, f"{field} must be a string of at most {limit} characters")
+            body[field] = body[field].strip()
+    if "name" in body and not body["name"]:
+        raise HTTPException(422, "name is required")
+    if body.get("email") and not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", body["email"]):
+        raise HTTPException(422, "email is invalid")
+    if body.get("currency") and not re.fullmatch(r"[A-Za-z]{3}", body["currency"]):
+        raise HTTPException(422, "currency must be a three-letter code")
+    if body.get("language") and body["language"] not in {"ar", "en", "fr"}:
+        raise HTTPException(422, "language must be ar, en, or fr")
+    if "payment_terms_days" in body and body["payment_terms_days"] is not None:
+        raw = body["payment_terms_days"]
+        if isinstance(raw, bool):
+            raise HTTPException(422, "payment_terms_days must be an integer")
+        try:
+            terms = int(raw)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "payment_terms_days must be an integer")
+        if terms < 0 or terms > 3650:
+            raise HTTPException(422, "payment_terms_days must be between 0 and 3650")
+        body["payment_terms_days"] = terms
+    if "credit_limit" in body and body["credit_limit"] is not None:
+        try:
+            limit = Decimal(str(body["credit_limit"]))
+        except (InvalidOperation, ValueError, TypeError):
+            raise HTTPException(422, "credit_limit must be a valid number")
+        if not limit.is_finite() or limit < 0 or limit > Decimal("999999999999.99"):
+            raise HTTPException(422, "credit_limit must be a supported non-negative amount")
+    return body
+
+
+def _crud(router_, path, model, fields, out, decimal_fields=(), create_hook=None, validate_hook=None):
     @router_.get(path)
     def list_(q: str = "", limit: int = 200, offset: int = 0,
               user: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -109,6 +152,8 @@ def _crud(router_, path, model, fields, out, decimal_fields=(), create_hook=None
     async def create(request: Request, user: User = Depends(require_write),
                      db: Session = Depends(get_db)):
         body = await request.json()
+        if validate_hook:
+            body = validate_hook(body)
         if not str(body.get("name", "")).strip():
             raise HTTPException(422, "name is required")
         if create_hook:
@@ -129,7 +174,10 @@ def _crud(router_, path, model, fields, out, decimal_fields=(), create_hook=None
     async def patch(obj_id: int, request: Request, user: User = Depends(require_write),
                     db: Session = Depends(get_db)):
         obj = get_tenant(db, model, obj_id, user.company_id)
-        apply_fields(obj, await request.json(), fields, decimal_fields=decimal_fields)
+        body = await request.json()
+        if validate_hook:
+            body = validate_hook(body)
+        apply_fields(obj, body, fields, decimal_fields=decimal_fields)
         audit(db, user.company_id, user.id, f"{model.__tablename__}.update", model.__tablename__, obj.id)
         db.commit(); db.refresh(obj)
         return out(db, obj) if out in (customer_out, supplier_out) else out(obj)
@@ -143,9 +191,9 @@ def _crud(router_, path, model, fields, out, decimal_fields=(), create_hook=None
 
 
 _crud(router, "/api/customers", Customer, PARTY_FIELDS, customer_out,
-      decimal_fields=("credit_limit",),
+      decimal_fields=("credit_limit",), validate_hook=validate_party_payload,
       create_hook=lambda db, user: check_limit(db, db.get(Company, user.company_id), "customers"))
 _crud(router, "/api/suppliers", Supplier, PARTY_FIELDS, supplier_out,
-      decimal_fields=("credit_limit",))
+      decimal_fields=("credit_limit",), validate_hook=validate_party_payload)
 _crud(router, "/api/catalog", CatalogItem, CATALOG_FIELDS, catalog_out,
       decimal_fields=("price", "tax_rate"))
