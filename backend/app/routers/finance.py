@@ -304,9 +304,26 @@ async def put_reminder_settings(request: Request, user: User = Depends(require_w
     body = await request.json()
     s = get_settings(db, user.company_id)
     if "enabled" in body:
-        s.enabled = bool(body["enabled"])
+        if not isinstance(body["enabled"], bool):
+            raise HTTPException(422, "enabled must be a boolean")
+        s.enabled = body["enabled"]
     if "offsets_days" in body:
-        s.offsets_days = [int(x) for x in body["offsets_days"]]
+        raw_offsets = body["offsets_days"]
+        if not isinstance(raw_offsets, list) or len(raw_offsets) > 20:
+            raise HTTPException(422, "offsets_days must be an array of at most 20 integers")
+        offsets = []
+        for raw_offset in raw_offsets:
+            if isinstance(raw_offset, bool) or (
+                    isinstance(raw_offset, float) and not raw_offset.is_integer()):
+                raise HTTPException(422, "Each reminder offset must be an integer")
+            try:
+                offset = int(raw_offset)
+            except (TypeError, ValueError):
+                raise HTTPException(422, "Each reminder offset must be an integer")
+            if offset < -365 or offset > 365:
+                raise HTTPException(422, "Reminder offsets must be between -365 and 365 days")
+            offsets.append(offset)
+        s.offsets_days = sorted(set(offsets))
     if "channel" in body:
         if body["channel"] != "email":
             raise HTTPException(422, "channel must be email until additional delivery adapters are configured")
