@@ -1,5 +1,5 @@
 from datetime import date, timedelta
-from decimal import InvalidOperation
+from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from ..adapters import PaymentAdapter
@@ -24,6 +24,39 @@ def sales_write(user: User = Depends(require_write)):
     return user
 
 
+def validate_purchase_payload(db, company_id, body, current=None):
+    if "supplier_id" in body and body["supplier_id"] not in (None, ""):
+        value = body["supplier_id"]
+        if isinstance(value, bool):
+            raise HTTPException(422, "supplier_id must be a positive integer")
+        try:
+            supplier_id = int(value)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "supplier_id must be a positive integer")
+        if supplier_id <= 0:
+            raise HTTPException(422, "supplier_id must be a positive integer")
+        get_tenant(db, Supplier, supplier_id, company_id)
+        body["supplier_id"] = supplier_id
+    elif "supplier_id" in body:
+        body["supplier_id"] = None
+
+    values = {}
+    for field in ("amount", "tax_amount"):
+        raw = body.get(field, getattr(current, field, 0) if current else 0)
+        try:
+            value = D(raw)
+        except (InvalidOperation, ValueError, TypeError):
+            raise HTTPException(422, f"{field} must be a valid number")
+        if not value.is_finite() or value < 0 or value > Decimal("999999999999.99"):
+            raise HTTPException(422, f"{field} must be a finite non-negative supported amount")
+        values[field] = value
+    if values["amount"] + values["tax_amount"] > Decimal("999999999999.99"):
+        raise HTTPException(422, "Purchase total exceeds the supported amount")
+    if current and values["amount"] + values["tax_amount"] < D(current.paid_amount):
+        raise HTTPException(409, "Purchase total cannot be lower than payments already recorded")
+    return values
+
+
 # ---------------- Purchases / expenses ----------------
 @router.get("/api/purchases")
 def list_purchases(status: str = "", category: str = "", limit: int = 200, offset: int = 0,
@@ -40,10 +73,10 @@ def list_purchases(status: str = "", category: str = "", limit: int = 200, offse
 async def create_purchase(request: Request, user: User = Depends(sales_write),
                           db: Session = Depends(get_db)):
     body = await request.json()
-    if body.get("supplier_id"):
-        get_tenant(db, Supplier, body["supplier_id"], user.company_id)
+    amounts = validate_purchase_payload(db, user.company_id, body)
     p = Purchase(company_id=user.company_id,
                  currency=body.get("currency") or db.get(Company, user.company_id).currency)
+    body.update({field: str(value) for field, value in amounts.items()})
     apply_fields(p, body, PURCHASE_FIELDS, decimal_fields=("amount", "tax_amount"),
                  date_fields=("date", "due_date"))
     if not p.date:
@@ -64,8 +97,11 @@ async def patch_purchase(pid: int, request: Request, user: User = Depends(sales_
                          db: Session = Depends(get_db)):
     p = get_tenant(db, Purchase, pid, user.company_id)
     body = await request.json()
-    if body.get("supplier_id"):
-        get_tenant(db, Supplier, body["supplier_id"], user.company_id)
+    financial_fields = {"supplier_id", "number", "date", "amount", "tax_amount", "currency"}
+    if D(p.paid_amount) > 0 and financial_fields.intersection(body):
+        raise HTTPException(409, "Financial purchase details are locked after a payment; update notes or due date only")
+    amounts = validate_purchase_payload(db, user.company_id, body, current=p)
+    body.update({field: str(value) for field, value in amounts.items()})
     apply_fields(p, body, PURCHASE_FIELDS, decimal_fields=("amount", "tax_amount"),
                  date_fields=("date", "due_date"))
     db.commit(); db.refresh(p)
@@ -75,6 +111,8 @@ async def patch_purchase(pid: int, request: Request, user: User = Depends(sales_
 @router.delete("/api/purchases/{pid}")
 def delete_purchase(pid: int, user: User = Depends(sales_write), db: Session = Depends(get_db)):
     p = get_tenant(db, Purchase, pid, user.company_id)
+    if D(p.paid_amount) > 0:
+        raise HTTPException(409, "A purchase with recorded payments cannot be deleted")
     db.delete(p); db.commit()
     return {"ok": True}
 
