@@ -343,7 +343,9 @@ def test_pdf_and_ubl_and_public_portal(client, owner):
                               language="ar")
     arabic_pdf = client.get(f"/api/documents/{arabic_doc['id']}/pdf", headers=h)
     assert arabic_pdf.status_code == 200 and b"/FontFile2" in arabic_pdf.content
-    assert arabic_pdf.content.count(b"/Type /Page ") >= 2  # Long invoices paginate.
+    from io import BytesIO
+    from pypdf import PdfReader
+    assert len(PdfReader(BytesIO(arabic_pdf.content)).pages) >= 2  # Long invoices paginate.
     ubl = client.get(f"/api/documents/{doc['id']}/ubl", headers=h)
     root = ET.fromstring(ubl.content)
     assert root.tag.endswith("Invoice")
