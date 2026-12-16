@@ -928,6 +928,15 @@ function CrudForm({ endpoint, fields, record, title, onClose, onDone, method }) 
         try { v = JSON.parse(v || '[]'); }
         catch { notify(t('invalidJson'), true); return; }
       }
+      if (f.type === 'lines') {
+        v = (v || []).map((line) => ({
+          ...line,
+          quantity: Number(line.quantity),
+          unit_price: Number(line.unit_price),
+          tax_rate: Number(line.tax_rate || 0),
+          discount_percent: Number(line.discount_percent || 0),
+        }));
+      }
       if (v === '') v = null;
       body[f.key] = v;
     }
@@ -949,6 +958,51 @@ function CrudForm({ endpoint, fields, record, title, onClose, onDone, method }) 
                 <option value="">—</option>
                 {(f.options || []).map((o) => <option key={o.value} value={o.value}>{o.labelKey ? t(o.labelKey) : o.label}</option>)}
               </select>
+            ) : f.type === 'lines' ? (
+              <div className="stack">
+                {(form[f.key] || []).map((line, index) => (
+                  <div className="card" key={index}>
+                    <div className="form-grid">
+                      <Field label={t('description')}>
+                        <input required value={line.description || ''} onChange={(e) => {
+                          const next = [...form[f.key]]; next[index] = { ...line, description: e.target.value };
+                          setForm({ ...form, [f.key]: next });
+                        }} />
+                      </Field>
+                      <Field label={t('quantity')}>
+                        <input type="number" min="0.001" step="any" required value={line.quantity ?? 1} onChange={(e) => {
+                          const next = [...form[f.key]]; next[index] = { ...line, quantity: e.target.value };
+                          setForm({ ...form, [f.key]: next });
+                        }} />
+                      </Field>
+                      <Field label={t('unitPrice')}>
+                        <input type="number" min="0" step="0.01" required value={line.unit_price ?? 0} onChange={(e) => {
+                          const next = [...form[f.key]]; next[index] = { ...line, unit_price: e.target.value };
+                          setForm({ ...form, [f.key]: next });
+                        }} />
+                      </Field>
+                      <Field label={t('taxRate')}>
+                        <input type="number" min="0" max="100" step="any" value={line.tax_rate ?? 0} onChange={(e) => {
+                          const next = [...form[f.key]]; next[index] = { ...line, tax_rate: e.target.value };
+                          setForm({ ...form, [f.key]: next });
+                        }} />
+                      </Field>
+                    </div>
+                    <div className="row">
+                      <span className="spacer" />
+                      <button type="button" className="btn danger sm" disabled={(form[f.key] || []).length <= 1}
+                        onClick={() => setForm({ ...form, [f.key]: form[f.key].filter((_, i) => i !== index) })}>
+                        {t('removeLine')}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <button type="button" className="btn soft sm" onClick={() => setForm({
+                  ...form, [f.key]: [...(form[f.key] || []), {
+                    description: '', quantity: 1, unit_price: 0, tax_rate: 0, discount_percent: 0,
+                  }],
+                })}>＋ {t('addLine')}</button>
+              </div>
             ) : f.type === 'json' ? (
               <textarea rows={8} spellCheck={false} value={form[f.key] ?? ''}
                 onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
@@ -1210,8 +1264,8 @@ function Recurring() {
           options: [{ value: 'ar', labelKey: 'languageArabic' }, { value: 'en', labelKey: 'languageEnglish' }, { value: 'fr', labelKey: 'languageFrench' }] },
         { key: 'auto_issue', label: 'autoIssue', type: 'checkbox', default: true },
         { key: 'active', label: 'activeField', type: 'checkbox', default: true },
-        { key: 'lines', label: 'invoiceLinesJson', type: 'json',
-          default: '[\n  {\n    "description": "Subscription",\n    "quantity": 1,\n    "unit_price": 0,\n    "tax_rate": 0\n  }\n]' },
+        { key: 'lines', label: 'invoiceLines', type: 'lines',
+          default: [{ description: 'Subscription', quantity: 1, unit_price: 0, tax_rate: 0, discount_percent: 0 }]},
       ]}
       columns={[
         { key: 'name', label: 'scheduleName' },
