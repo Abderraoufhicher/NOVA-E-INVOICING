@@ -210,7 +210,7 @@ class ReminderSettings(Base):
     __tablename__ = "reminder_settings"
     id = Column(Integer, primary_key=True)
     company_id = Column(Integer, ForeignKey("companies.id"), unique=True, nullable=False)
-    enabled = Column(Boolean, default=True)
+    enabled = Column(Boolean, default=False)
     offsets_days = Column(JSON, default=list)
     channel = Column(String(30), default="email")
     max_reminders = Column(Integer, nullable=False, default=3)
