@@ -143,9 +143,12 @@ async def pay_purchase(pid: int, request: Request, user: User = Depends(sales_wr
         raise HTTPException(422, "amount must be a valid positive number")
     if D(p.paid_amount) + amount > total:
         raise HTTPException(422, "Payment exceeds purchase balance")
+    method = str(body.get("method") or "bank_transfer")
+    if method not in {"cash", "bank_transfer", "card", "other"}:
+        raise HTTPException(422, "method must be cash|bank_transfer|card|other")
     payment = PurchasePayment(
         company_id=user.company_id, purchase_id=p.id, amount=money(amount),
-        method=str(body.get("method") or "bank_transfer"),
+        method=method,
         date=parse_date(body.get("date"), date.today()),
         reference=str(body.get("reference") or "")[:255],
         notes=str(body.get("notes") or ""),
