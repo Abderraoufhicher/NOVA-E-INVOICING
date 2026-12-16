@@ -280,14 +280,15 @@ def get_settings(db, company_id):
     s = db.query(ReminderSettings).filter_by(company_id=company_id).first()
     if not s:
         s = ReminderSettings(company_id=company_id, enabled=True, offsets_days=[-3, 0, 7, 14],
-                             channel="email", templates=dict(DEFAULT_TEMPLATES))
+                             channel="email", max_reminders=3, templates=dict(DEFAULT_TEMPLATES))
         db.add(s); db.flush()
     return s
 
 
 def settings_out(s):
     return {"enabled": bool(s.enabled), "offsets_days": s.offsets_days or [],
-            "channel": s.channel, "templates": s.templates or {}}
+            "channel": s.channel, "max_reminders": s.max_reminders,
+            "templates": s.templates or {}}
 
 
 @router.get("/api/reminders/settings")
@@ -307,7 +308,20 @@ async def put_reminder_settings(request: Request, user: User = Depends(require_w
     if "offsets_days" in body:
         s.offsets_days = [int(x) for x in body["offsets_days"]]
     if "channel" in body:
+        if body["channel"] != "email":
+            raise HTTPException(422, "channel must be email until additional delivery adapters are configured")
         s.channel = body["channel"]
+    if "max_reminders" in body:
+        raw_limit = body["max_reminders"]
+        if isinstance(raw_limit, bool):
+            raise HTTPException(422, "max_reminders must be an integer between 0 and 20")
+        try:
+            max_reminders = int(raw_limit)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "max_reminders must be an integer between 0 and 20")
+        if max_reminders < 0 or max_reminders > 20:
+            raise HTTPException(422, "max_reminders must be an integer between 0 and 20")
+        s.max_reminders = max_reminders
     if "templates" in body:
         s.templates = body["templates"]
     db.commit(); db.refresh(s)
@@ -359,6 +373,10 @@ def create_reminder(db, company, doc, offset, settings):
             existing.created_at = datetime.now(timezone.utc).replace(tzinfo=None)
             return existing, True
         return existing, False
+    sent_count = db.query(ReminderLog.id).filter_by(
+        company_id=company.id, document_id=doc.id, channel=settings.channel).count()
+    if sent_count >= int(settings.max_reminders or 0):
+        return None, False
     email_sent, status = False, "logged"
     if settings.channel == "email" and recipient:
         result, _ = send_email(db, company.id, recipient,
@@ -416,6 +434,9 @@ def remind(doc_id: int, user: User = Depends(require_write), db: Session = Depen
     # Manual reminders use a distinct offset bucket per day so repeats dedupe same-day.
     log, created = create_reminder(db, company, doc, offset, settings)
     db.commit()
+    if not log:
+        return {"ok": True, "created": False, "email_sent": False,
+                "reason": "max_reminders_reached", "log": None}
     return {"ok": True, "created": created, "email_sent": bool(log.email_sent), "log": log_out(log)}
 
 
