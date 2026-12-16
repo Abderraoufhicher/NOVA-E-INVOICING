@@ -4,7 +4,7 @@ import re
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./nova_e_invoicing.db")
 JWT_SECRET = os.getenv("JWT_SECRET", "dev-only-change-me-in-production-please")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "30"))
-BASE_DOMAIN = os.getenv("BASE_DOMAIN", "localhost")
+BASE_DOMAIN = os.getenv("BASE_DOMAIN", "localhost").strip().lower().rstrip(".")
 PLATFORM_ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("PLATFORM_ADMIN_EMAILS", "").split(",") if e.strip()}
 SMTP_HOST = os.getenv("SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
