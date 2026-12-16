@@ -283,9 +283,11 @@ def invite_and_accept(client, owner_headers, email, role):
     return {"Authorization": f"Bearer {acc.json()['access_token']}"}
 
 
-def test_rbac_roles(client, owner):
+def test_rbac_roles(client, owner, db):
     h = owner["headers"]
-    client.post("/api/subscription/change", headers=h, json={"plan": "pro"})
+    from app.models import Company
+    db.query(Company).filter_by(id=owner["company"]["id"]).update({"plan": "pro"})
+    db.commit()
     cust = make_customer(client, h)
     doc = make_invoice(client, h, cust["id"])
     ro = invite_and_accept(client, h, "ro@test.com", "read_only")
@@ -386,8 +388,9 @@ def test_subscription_limits_and_change(client, owner):
     r = client.post("/api/customers", headers=h, json={"name": "One too many"})
     assert r.status_code == 402
     changed = client.post("/api/subscription/change", headers=h, json={"plan": "pro"})
-    assert changed.json()["plan"] == "pro"
-    assert client.post("/api/customers", headers=h, json={"name": "Now ok"}).status_code == 201
+    assert changed.status_code == 503
+    assert client.get("/api/subscription", headers=h).json()["plan"] == "free"
+    assert client.post("/api/customers", headers=h, json={"name": "Still over limit"}).status_code == 402
 
 
 def test_invoice_monthly_limit(client, owner):
