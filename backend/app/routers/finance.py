@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -287,8 +287,6 @@ def render_template(template, company, doc):
 def create_reminder(db, company, doc, offset, settings):
     existing = db.query(ReminderLog).filter_by(company_id=company.id, document_id=doc.id,
                                                offset_days=offset, channel=settings.channel).first()
-    if existing:
-        return existing, False
     lang = doc.language if doc.language in (settings.templates or {}) else "en"
     template = (settings.templates or {}).get(lang) or DEFAULT_TEMPLATES["en"]
     try:
@@ -296,12 +294,26 @@ def create_reminder(db, company, doc, offset, settings):
     except (KeyError, IndexError):
         message = template
     recipient = doc.customer.email if doc.customer else ""
+    if existing:
+        # Retry an undelivered email at most once per 24 hours after SMTP is restored.
+        retry_after = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=24)
+        if (settings.channel == "email" and recipient and not existing.email_sent
+                and existing.created_at and existing.created_at <= retry_after):
+            result, _ = send_email(db, company.id, recipient,
+                                   f"Payment reminder: {doc.number}", message, kind="reminder")
+            existing.recipient = recipient
+            existing.message = message
+            existing.email_sent = bool(result["email_sent"])
+            existing.status = "sent" if existing.email_sent else "failed"
+            existing.created_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            return existing, True
+        return existing, False
     email_sent, status = False, "logged"
     if settings.channel == "email" and recipient:
         result, _ = send_email(db, company.id, recipient,
                                f"Payment reminder: {doc.number}", message, kind="reminder")
-        email_sent = result["email_sent"]
-        status = "sent" if email_sent else "logged"
+        email_sent = bool(result["email_sent"])
+        status = "sent" if email_sent else "failed"
     log = ReminderLog(company_id=company.id, document_id=doc.id, offset_days=offset,
                       channel=settings.channel, recipient=recipient, message=message,
                       status=status, email_sent=email_sent)
@@ -321,13 +333,15 @@ def process_due_reminders(db, user, today=None):
         for doc in docs:
             if not doc.due_date or D(doc.total) - D(doc.paid_amount) <= 0:
                 continue
-            for offset in settings.offsets_days or []:
-                trigger = doc.due_date + timedelta(days=int(offset))
-                # Catch up missed runs; create_reminder deduplicates by document/offset/channel.
-                if trigger <= today:
-                    log, was_created = create_reminder(db, company, doc, int(offset), settings)
-                    if was_created:
-                        created.append(log_out(log))
+            # If several reminder dates were missed while the worker was offline,
+            # send only the most recent eligible reminder instead of a burst.
+            eligible = [int(offset) for offset in (settings.offsets_days or [])
+                        if doc.due_date + timedelta(days=int(offset)) <= today]
+            if eligible:
+                offset = max(eligible)
+                log, was_created = create_reminder(db, company, doc, offset, settings)
+                if was_created:
+                    created.append(log_out(log))
     audit(db, user.company_id, user.id, "reminders.run", "reminders", None,
           f"created {len(created)}")
     return created
