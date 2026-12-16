@@ -828,7 +828,7 @@ def test_analytics_per_currency(client, owner):
 
 def test_reports_and_csv(client, owner):
     h = owner["headers"]
-    cust = make_customer(client, h)
+    cust = make_customer(client, h, name='=HYPERLINK("https://example.invalid","Open")')
     doc = make_invoice(client, h, cust["id"],
                        due_date=(date.today() - timedelta(days=40)).isoformat())
     client.post("/api/payments", headers=h, json={"document_id": doc["id"], "amount": 10})
@@ -847,6 +847,8 @@ def test_reports_and_csv(client, owner):
     assert tax["totals"]["USD"]["net_tax"] == 8
     csv_r = client.get("/api/reports/sales", headers=h, params={"format": "csv"})
     assert "text/csv" in csv_r.headers["content-type"] and doc["number"] in csv_r.text
+    assert csv_r.text.startswith("\\ufeff")
+    assert "'=HYPERLINK" in csv_r.text
     assert client.get("/api/reports/nope", headers=h).status_code == 404
     assert client.get("/api/reports/sales", headers=h,
                       params={"from": "2026-12-20", "to": "2026-12-01"}).status_code == 422
