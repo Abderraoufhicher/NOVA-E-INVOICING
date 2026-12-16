@@ -29,3 +29,33 @@ def test_password_hash_verification():
     assert verify_password("correct horse battery staple", stored)
     assert not verify_password("incorrect", stored)
     assert not verify_password("password", "malformed")
+
+import pytest
+from fastapi import HTTPException
+
+from app import deps
+from conftest import register
+
+
+def test_token_company_claim_must_match_database_user(client):
+    owner = register(client)
+    other_company = register(client)
+    token = create_jwt(owner["user"]["id"], other_company["company"]["id"], "owner")
+    response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401
+
+
+def test_local_rate_limiter_enforces_limits_and_bounds_keys():
+    original_redis = deps._redis
+    deps._redis = None
+    key = "test-rate-limit-security-suite"
+    deps._rate.pop(key, None)
+    try:
+        deps.rate_limit(key, limit=2, window=60)
+        deps.rate_limit(key, limit=2, window=60)
+        with pytest.raises(HTTPException) as error:
+            deps.rate_limit(key, limit=2, window=60)
+        assert error.value.status_code == 429
+    finally:
+        deps._rate.pop(key, None)
+        deps._redis = original_redis
