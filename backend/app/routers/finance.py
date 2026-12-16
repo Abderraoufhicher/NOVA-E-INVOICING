@@ -95,7 +95,9 @@ def get_purchase(pid: int, user: User = Depends(block_sales), db: Session = Depe
 @router.patch("/api/purchases/{pid}")
 async def patch_purchase(pid: int, request: Request, user: User = Depends(sales_write),
                          db: Session = Depends(get_db)):
-    p = get_tenant(db, Purchase, pid, user.company_id)
+    p = db.query(Purchase).filter_by(id=pid, company_id=user.company_id).with_for_update().first()
+    if not p:
+        raise HTTPException(404, "Not found")
     body = await request.json()
     financial_fields = {"supplier_id", "number", "date", "amount", "tax_amount", "currency"}
     if D(p.paid_amount) > 0 and financial_fields.intersection(body):
@@ -110,7 +112,9 @@ async def patch_purchase(pid: int, request: Request, user: User = Depends(sales_
 
 @router.delete("/api/purchases/{pid}")
 def delete_purchase(pid: int, user: User = Depends(sales_write), db: Session = Depends(get_db)):
-    p = get_tenant(db, Purchase, pid, user.company_id)
+    p = db.query(Purchase).filter_by(id=pid, company_id=user.company_id).with_for_update().first()
+    if not p:
+        raise HTTPException(404, "Not found")
     if D(p.paid_amount) > 0:
         raise HTTPException(409, "A purchase with recorded payments cannot be deleted")
     db.delete(p); db.commit()
@@ -120,15 +124,20 @@ def delete_purchase(pid: int, user: User = Depends(sales_write), db: Session = D
 @router.post("/api/purchases/{pid}/pay")
 async def pay_purchase(pid: int, request: Request, user: User = Depends(sales_write),
                        db: Session = Depends(get_db)):
-    p = get_tenant(db, Purchase, pid, user.company_id)
+    p = db.query(Purchase).filter_by(id=pid, company_id=user.company_id).with_for_update().first()
+    if not p:
+        raise HTTPException(404, "Not found")
     try:
         body = await request.json()
     except Exception:
         body = {}
     total = D(p.amount) + D(p.tax_amount)
-    amount = D(body["amount"]) if body.get("amount") is not None else total - D(p.paid_amount)
-    if amount <= 0:
-        raise HTTPException(422, "amount must be positive")
+    try:
+        amount = D(body["amount"]) if body.get("amount") is not None else total - D(p.paid_amount)
+    except (InvalidOperation, ValueError, TypeError):
+        raise HTTPException(422, "amount must be a valid positive number")
+    if not amount.is_finite() or amount <= 0:
+        raise HTTPException(422, "amount must be a valid positive number")
     if D(p.paid_amount) + amount > total:
         raise HTTPException(422, "Payment exceeds purchase balance")
     p.paid_amount = money(D(p.paid_amount) + amount)
