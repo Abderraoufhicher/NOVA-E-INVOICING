@@ -111,7 +111,10 @@ def purchase_out(p):
 
 
 def payment_out(p):
+    document = p.document
     return {"id": p.id, "company_id": p.company_id, "document_id": p.document_id,
+            "document_number": document.number if document else None,
+            "customer_name": document.customer.name if document and document.customer else None,
             "amount": num(p.amount), "method": p.method,
             "date": p.date.isoformat() if p.date else None,
             "reference": p.reference, "notes": p.notes, "status": p.status,
