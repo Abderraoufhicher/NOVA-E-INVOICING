@@ -3,7 +3,7 @@
 ## Required environment
 Set these values through the deployment platform's secret manager (never commit real values):
 - `APP_ENV=production`
-- `DATABASE_URL=postgresql+psycopg://...` (Psycopg 3 driver)
+- `DATABASE_URL=postgresql+psycopg://...` (Psycopg 3 driver; SQLite and other drivers are rejected in production)
 - `JWT_SECRET`: unique cryptographically random value of at least 32 characters
 - `JWT_EXPIRE_MINUTES`: 5–1440 (default 30 minutes)
 - `CORS_ORIGINS`: comma-separated exact browser origins; wildcard is rejected in production
