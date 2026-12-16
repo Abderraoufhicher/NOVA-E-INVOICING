@@ -1,11 +1,12 @@
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 from ..config import DOC_TYPES
 from ..db import get_db
 from ..deps import check_limit, current_user, require_write
 from ..helpers import apply_fields, get_tenant, paginate, parse_date
-from ..models import Company, Customer, Document, DocumentLine, Supplier, TaxSettings, User
+from ..models import CatalogItem, Company, Customer, Document, DocumentLine, Supplier, TaxSettings, User
 from ..security import new_token
 from ..serializers import document_out
 from ..services import (D, assign_number, audit, calculate, document_pdf,
@@ -21,18 +22,68 @@ def tax_flags(db, company_id):
     return (bool(ts.tax_inclusive), bool(ts.reverse_charge)) if ts else (False, False)
 
 
+def _validated_decimal(value, field, default="0"):
+    try:
+        number = D(default if value is None or value == "" else value)
+    except (InvalidOperation, ValueError, TypeError):
+        raise HTTPException(422, f"{field} must be a valid number")
+    if not number.is_finite():
+        raise HTTPException(422, f"{field} must be finite")
+    return number
+
+
 def set_lines(db, doc, lines):
+    if not isinstance(lines, list):
+        raise HTTPException(422, "lines must be an array")
+    document_discount = _validated_decimal(doc.discount_percent, "discount_percent")
+    shipping = _validated_decimal(doc.shipping, "shipping")
+    if document_discount < 0 or document_discount > 100:
+        raise HTTPException(422, "discount_percent must be between 0 and 100")
+    if shipping < 0 or shipping > Decimal("999999999999.99"):
+        raise HTTPException(422, "shipping must be a non-negative supported amount")
+
+    validated_lines = []
+    for index, line in enumerate(lines, start=1):
+        if not isinstance(line, dict):
+            raise HTTPException(422, f"Line {index} must be an object")
+        description = str(line.get("description") or "").strip()
+        if len(description) > 2000:
+            raise HTTPException(422, f"Line {index} description is too long")
+        quantity = _validated_decimal(line.get("quantity", 1), f"Line {index} quantity", "1")
+        unit_price = _validated_decimal(line.get("unit_price", 0), f"Line {index} unit_price")
+        tax_rate = _validated_decimal(line.get("tax_rate", 0), f"Line {index} tax_rate")
+        discount = _validated_decimal(line.get("discount_percent", 0), f"Line {index} discount_percent")
+        if quantity <= 0 or quantity > Decimal("99999999999.999"):
+            raise HTTPException(422, f"Line {index} quantity must be positive and within supported limits")
+        if unit_price < 0 or unit_price > Decimal("999999999999.99"):
+            raise HTTPException(422, f"Line {index} unit_price is outside supported limits")
+        if tax_rate < 0 or tax_rate > 100:
+            raise HTTPException(422, f"Line {index} tax_rate must be between 0 and 100")
+        if discount < 0 or discount > 100:
+            raise HTTPException(422, f"Line {index} discount_percent must be between 0 and 100")
+        catalog_item_id = line.get("catalog_item_id")
+        if catalog_item_id is not None:
+            try:
+                catalog_item_id = int(catalog_item_id)
+            except (TypeError, ValueError):
+                raise HTTPException(422, f"Line {index} catalog_item_id must be an integer")
+            get_tenant(db, CatalogItem, catalog_item_id, doc.company_id)
+        validated_lines.append({
+            "description": description, "quantity": quantity, "unit_price": unit_price,
+            "tax_rate": tax_rate, "discount_percent": discount, "catalog_item_id": catalog_item_id,
+        })
+
     doc.lines.clear()
     db.flush()
     inclusive, reverse = tax_flags(db, doc.company_id)
     subtotal, tax_total, total, line_totals = calculate(
-        lines, doc.discount_percent, doc.shipping, inclusive, reverse)
-    for ln, lt in zip(lines, line_totals):
+        validated_lines, document_discount, shipping, inclusive, reverse)
+    for line, line_total in zip(validated_lines, line_totals):
         doc.lines.append(DocumentLine(
-            company_id=doc.company_id, catalog_item_id=ln.get("catalog_item_id"),
-            description=ln.get("description", ""), quantity=D(ln.get("quantity", 1)),
-            unit_price=D(ln.get("unit_price", 0)), tax_rate=D(ln.get("tax_rate", 0)),
-            discount_percent=D(ln.get("discount_percent", 0)), line_total=lt))
+            company_id=doc.company_id, catalog_item_id=line["catalog_item_id"],
+            description=line["description"], quantity=line["quantity"],
+            unit_price=line["unit_price"], tax_rate=line["tax_rate"],
+            discount_percent=line["discount_percent"], line_total=line_total))
     doc.subtotal, doc.tax_total, doc.total = subtotal, tax_total, total
 
 
@@ -51,11 +102,14 @@ def build_document(db, user, body, source=None):
     if doc_type == "invoice":
         check_limit(db, company, "invoices_month")
     validate_parties(db, user.company_id, body)
+    source_document_id = source.id if source else body.get("source_document_id")
+    if source_document_id:
+        get_tenant(db, Document, source_document_id, user.company_id)
     doc = Document(company_id=user.company_id, doc_type=doc_type, status="draft",
                    currency=body.get("currency") or company.currency,
                    language=body.get("language") or company.language,
                    public_token=new_token(),
-                   source_document_id=source.id if source else body.get("source_document_id"))
+                   source_document_id=source_document_id)
     apply_fields(doc, body, DOC_FIELDS, decimal_fields=("discount_percent", "shipping"),
                  date_fields=("issue_date", "due_date"))
     if not doc.issue_date:
