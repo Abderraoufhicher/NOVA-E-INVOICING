@@ -26,7 +26,7 @@ def _balance(db, company_id, customer_id=None, supplier_id=None):
     q = db.query(Document).filter(
         Document.company_id == company_id,
         Document.doc_type.in_(["invoice", "credit_note", "debit_note"]),
-        Document.status.in_(["issued", "sent", "partially_paid"]),
+        Document.status.in_(["issued", "sent", "partially_paid", "partially_refunded", "refunded"]),
     )
     if customer_id:
         q = q.filter(Document.customer_id == customer_id)
