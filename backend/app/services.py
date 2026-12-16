@@ -4,12 +4,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
+from threading import Lock
 from xml.etree import ElementTree as ET
 from .config import DOC_PREFIXES
 from .models import AuditLog, EmailLog, Sequence
 from .adapters import get_email_adapter
 
 CENT = Decimal("0.01")
+_PDF_FONT_LOCK = Lock()
 
 
 def D(v) -> Decimal:
@@ -208,11 +210,12 @@ def document_pdf(company, doc):
         font_path.with_name("DejaVuSans-Bold.ttf"),
     )
     bold_path = next((path for path in bold_candidates if path.is_file()), font_path)
-    if "NOVAPDF" not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont("NOVAPDF", str(font_path)))
-        pdfmetrics.registerFont(TTFont("NOVAPDF-Bold", str(bold_path)))
-        pdfmetrics.registerFontFamily("NOVAPDF", normal="NOVAPDF", bold="NOVAPDF-Bold",
-                                      italic="NOVAPDF", boldItalic="NOVAPDF-Bold")
+    with _PDF_FONT_LOCK:
+        if "NOVAPDF" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("NOVAPDF", str(font_path)))
+            pdfmetrics.registerFont(TTFont("NOVAPDF-Bold", str(bold_path)))
+            pdfmetrics.registerFontFamily("NOVAPDF", normal="NOVAPDF", bold="NOVAPDF-Bold",
+                                          italic="NOVAPDF", boldItalic="NOVAPDF-Bold")
 
     rtl = (doc.language or company.language or "en").lower().startswith("ar")
     align = TA_RIGHT if rtl else TA_LEFT
