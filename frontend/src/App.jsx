@@ -1188,6 +1188,9 @@ function PurchasePaymentsHistory({ record, onClose, onChanged }) {
   };
   return (
     <Modal title={t('paymentHistory')} onClose={onClose}>
+      {payments.some((payment) => payment.status === 'completed') && (
+        <div className="banner info">{t('refundManualOnly')}</div>
+      )}
       {loading ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : payments.length === 0 ? <Empty /> : (
         <div className="table-wrap"><table>
           <thead><tr><th>{t('paymentDate')}</th><th>{t('amount')}</th><th>{t('method')}</th><th>{t('reference')}</th><th>{t('status')}</th><th>{t('actions')}</th></tr></thead>
@@ -1198,7 +1201,7 @@ function PurchasePaymentsHistory({ record, onClose, onChanged }) {
               <td>{t(({ cash: 'methodCash', bank_transfer: 'methodBank', card: 'methodCard', other: 'methodOther' })[payment.method] || 'methodOther')}</td><td>{payment.reference || '—'}</td>
               <td><StatusBadge status={payment.status} /></td>
               <td>{payment.status === 'completed' && (
-                <button className="btn danger sm" onClick={() => refund(payment)}>{t('refund')}</button>
+                <button className="btn danger sm" onClick={() => refund(payment)}>{t('recordRefund')}</button>
               )}</td>
             </tr>
           ))}</tbody>
