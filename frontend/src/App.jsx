@@ -1447,11 +1447,11 @@ function Reports() {
         {REPORT_KINDS.map((item) => <button key={item.key} className={`tab ${kind === item.key ? 'on' : ''}`} onClick={() => setKind(item.key)}>{t(`report_${item.key}`)}</button>)}
       </div>
       <div className="card">
-        <div className="grid two">
+        <div className="form-grid">
           <Field label={t('startDate')}><input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></Field>
           <Field label={t('endDate')}><input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></Field>
         </div>
-        {dateFrom && dateTo && dateFrom > dateTo && <p className="error">{t('invalidDateRange')}</p>}
+        {dateFrom && dateTo && dateFrom > dateTo && <p className="err">{t('invalidDateRange')}</p>}
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
           <button className="btn" disabled={state.loading || (!!dateFrom && !!dateTo && dateFrom > dateTo)} onClick={generate}>{t('generate')}</button>
         </div>
