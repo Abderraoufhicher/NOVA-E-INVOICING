@@ -1398,6 +1398,7 @@ function Subscription() {
   const sub = subQ.data?.subscription || subQ.data || {};
   const plans = asArray(plansQ.data);
   const currentCode = sub.plan_code || sub.plan?.code || sub.plan?.name || sub.plan_name || sub.plan;
+  const billingConfigured = Boolean(sub.billing_configured);
   const change = async (plan) => {
     if (!window.confirm(t('confirmAction'))) return;
     try {
@@ -1437,8 +1438,8 @@ function Subscription() {
                   {Array.isArray(p.features) && <ul style={{ color: 'var(--muted)', lineHeight: 1.9, paddingInlineStart: 18 }}>
                     {p.features.map((f, i) => <li key={i}>{String(f)}</li>)}</ul>}
                   {p.document_limit !== undefined && <p className="small muted">{t('pfDocs')}: <b className="num">{p.document_limit ?? t('pfUnlimited')}</b></p>}
-                  <button className={`btn block ${isCurrent ? 'ghost' : ''}`} disabled={isCurrent} onClick={() => change(p)}>
-                    {isCurrent ? t('currentPlan') : t('changePlan')}
+                  <button className={`btn block ${isCurrent ? 'ghost' : ''}`} disabled={isCurrent || (!billingConfigured && String(p.code || p.id || p.name).toLowerCase() !== 'free')} onClick={() => change(p)}>
+                    {isCurrent ? t('currentPlan') : (!billingConfigured && String(p.code || p.id || p.name).toLowerCase() !== 'free' ? t('billingUnavailable') : t('changePlan'))}
                   </button>
                 </div>
               );
