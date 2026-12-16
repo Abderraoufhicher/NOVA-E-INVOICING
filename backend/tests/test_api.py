@@ -341,7 +341,7 @@ def test_pdf_and_ubl_and_public_portal(client, owner):
           "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"}
     assert root.find("cbc:InvoiceTypeCode", ns).text == "380"
     assert root.find("cac:TaxTotal/cac:TaxSubtotal/cbc:TaxableAmount", ns) is not None
-    assert root.find("cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme", ns) is not None
+    assert root.find("cac:AccountingCustomerParty/cac:Party/cac:PartyTaxScheme", ns) is not None
     quotation = client.post("/api/documents", headers=h, json={
         "doc_type": "quotation",
         "lines": [{"description": "Quote", "quantity": 1, "unit_price": 10}]}).json()
