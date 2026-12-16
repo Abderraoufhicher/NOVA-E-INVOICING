@@ -789,6 +789,9 @@ def test_rbac_roles(client, owner, db):
     assert client.post("/api/purchases", headers=sales, json={"amount": 1}).status_code == 403
     assert client.get("/api/reports/tax", headers=sales).status_code == 403
     assert client.get("/api/tax/settings", headers=sales).status_code == 403
+    calculation_settings = client.get("/api/tax/calculation-settings", headers=sales)
+    assert calculation_settings.status_code == 200
+    assert set(calculation_settings.json()) == {"rates", "tax_inclusive", "reverse_charge"}
     assert client.post("/api/customers", headers=sales, json={"name": "Lead"}).status_code == 201
     acct = invite_and_accept(client, h, "acct@test.com", "accountant")
     assert client.get("/api/purchases", headers=acct).status_code == 200
