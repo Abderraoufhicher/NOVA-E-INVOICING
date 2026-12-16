@@ -38,8 +38,10 @@ def audit(db, company_id, user_id, action, entity="", entity_id=None, detail="")
 
 def send_email(db, company_id, recipient, subject, body, kind="general"):
     result = get_email_adapter().send(recipient, subject, body)
+    # One-time credentials must never be persisted in application email logs.
+    stored_body = "[REDACTED: one-time credential email]" if kind in {"password_reset", "team_invite"} else body
     log = EmailLog(company_id=company_id, recipient=recipient or "", subject=subject,
-                   body=body, kind=kind, email_sent=result["email_sent"], error=result.get("error", ""))
+                   body=stored_body, kind=kind, email_sent=result["email_sent"], error=result.get("error", ""))
     db.add(log)
     db.flush()
     return result, log
