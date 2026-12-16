@@ -176,11 +176,21 @@ def test_tax_inclusive_and_reverse_charge(client, owner):
     doc = make_invoice(client, h, issue=False, lines=[
         {"description": "A", "quantity": 1, "unit_price": 110, "tax_rate": 10}])
     assert doc["subtotal"] == 100 and doc["tax_total"] == 10 and doc["total"] == 110
+    inclusive_xml = ET.fromstring(client.get(
+        f"/api/documents/{doc['id']}/ubl", headers=h).content)
+    ns = {"cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+          "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"}
+    assert inclusive_xml.find("cac:TaxTotal/cac:TaxSubtotal/cbc:TaxableAmount", ns).text == "100.00"
+    assert inclusive_xml.find("cac:TaxTotal/cac:TaxSubtotal/cbc:TaxAmount", ns).text == "10.00"
     client.put("/api/tax/settings", headers=h,
                json={"tax_inclusive": False, "reverse_charge": True})
     doc2 = make_invoice(client, h, issue=False, lines=[
         {"description": "A", "quantity": 1, "unit_price": 100, "tax_rate": 10}])
     assert doc2["tax_total"] == 0 and doc2["total"] == 100
+    reverse_xml = ET.fromstring(client.get(
+        f"/api/documents/{doc2['id']}/ubl", headers=h).content)
+    reverse_category = reverse_xml.find("cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory/cbc:ID", ns)
+    assert reverse_category is not None and reverse_category.text == "AE"
 
 
 def test_numbering_sequences_per_type_and_company(client):
