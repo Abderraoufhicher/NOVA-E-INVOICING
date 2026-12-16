@@ -69,9 +69,9 @@ function ErrorState({ error, onRetry }) {
 function StatusBadge({ status }) {
   const { t } = useApp();
   const s = String(status || 'draft').toLowerCase();
-  const tone = ['paid', 'active', 'accepted', 'completed', 'compliant'].includes(s) ? 'ok'
+  const tone = ['paid', 'refunded', 'active', 'accepted', 'completed', 'compliant'].includes(s) ? 'ok'
     : ['overdue', 'rejected', 'cancelled', 'failed'].includes(s) ? 'bad'
-    : ['sent', 'issued', 'partially_paid', 'pending'].includes(s) ? 'warn' : 'info';
+    : ['sent', 'issued', 'partially_paid', 'partially_refunded', 'pending'].includes(s) ? 'warn' : 'info';
   const key = `status_${s}`;
   const label = t(key) === key ? s.replace(/_/g, ' ') : t(key);
   return <span className={`badge ${tone}`}>{label}</span>;
