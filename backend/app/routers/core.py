@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..deps import check_limit, current_user, require_roles, require_write
 from ..helpers import apply_fields, get_tenant, paginate
-from ..models import CatalogItem, Company, Customer, Supplier, User
+from ..models import CatalogItem, Company, Customer, Supplier, TaxSettings, User
 from ..serializers import catalog_out, company_out, customer_out, supplier_out
 from ..services import audit
 from .auth import validate_slug
@@ -80,6 +80,13 @@ async def patch_company(request: Request, user: User = Depends(require_roles("ow
         if db.query(Company).filter(Company.slug == body["slug"], Company.id != company.id).first():
             raise HTTPException(409, "Slug already taken")
     apply_fields(company, body, COMPANY_FIELDS, decimal_fields=("default_tax_rate",))
+    if "tax_id" in body or "country" in body:
+        tax_settings = db.query(TaxSettings).filter_by(company_id=company.id).first()
+        if tax_settings:
+            if "tax_id" in body:
+                tax_settings.tax_id = company.tax_id
+            if "country" in body:
+                tax_settings.country = company.country
     audit(db, company.id, user.id, "company.update", "company", company.id)
     db.commit(); db.refresh(company)
     return company_out(company)
