@@ -199,6 +199,68 @@ def refund_purchase_payment(pid: int, payment_id: int,
 
 
 # ---------------- Payments ----------------
+@router.post("/api/credit-notes/{doc_id}/refund")
+async def refund_credit_note(doc_id: int, request: Request,
+                             user: User = Depends(sales_write), db: Session = Depends(get_db)):
+    doc = db.query(Document).filter(
+        Document.id == doc_id, Document.company_id == user.company_id
+    ).with_for_update().first()
+    if not doc:
+        raise HTTPException(404, "Not found")
+    if doc.doc_type != "credit_note":
+        raise HTTPException(409, "Only credit notes can be refunded through this endpoint")
+    if doc.status in ("draft", "cancelled", "refunded"):
+        raise HTTPException(409, f"Cannot refund a {doc.status} credit note")
+    source = db.query(Document).filter(
+        Document.id == doc.source_document_id, Document.company_id == user.company_id
+    ).with_for_update().first()
+    if not source or source.doc_type != "invoice" or source.status in ("draft", "cancelled"):
+        raise HTTPException(409, "The source invoice is no longer eligible for a refund")
+    body = await request.json()
+    remaining_credit = D(doc.total) - D(doc.paid_amount)
+    try:
+        amount = D(body.get("amount")) if body.get("amount") is not None else remaining_credit
+    except (InvalidOperation, ValueError, TypeError):
+        raise HTTPException(422, "amount must be a valid positive number")
+    if not amount.is_finite() or amount <= 0:
+        raise HTTPException(422, "amount must be a valid positive number")
+    if amount > remaining_credit:
+        raise HTTPException(422, "Refund exceeds the remaining credit note balance")
+    credit_note_ids = [row[0] for row in db.query(Document.id).filter(
+        Document.company_id == user.company_id,
+        Document.source_document_id == source.id,
+        Document.doc_type == "credit_note",
+    ).all()]
+    previous_refunds = db.query(Payment).filter(
+        Payment.company_id == user.company_id,
+        Payment.document_id.in_(credit_note_ids),
+        Payment.status == "refunded",
+    ).all() if credit_note_ids else []
+    refunded_total = sum((D(payment.amount) for payment in previous_refunds), D(0))
+    available_refund = max(D(source.paid_amount) - refunded_total, D(0))
+    if amount > available_refund:
+        raise HTTPException(409, "Refund cannot exceed payments received against the source invoice")
+    method = str(body.get("method") or "bank_transfer")
+    if method not in {"cash", "bank_transfer", "card", "other"}:
+        raise HTTPException(422, "method must be cash|bank_transfer|card|other")
+    reference = str(body.get("reference") or "")
+    if len(reference) > 255:
+        raise HTTPException(422, "reference must be 255 characters or fewer")
+    payment = Payment(
+        company_id=user.company_id, document_id=doc.id, amount=money(amount),
+        method=method, date=parse_date(body.get("date"), date.today()),
+        reference=reference, notes=str(body.get("notes") or ""), status="refunded",
+    )
+    db.add(payment)
+    db.flush()
+    doc.paid_amount = money(D(doc.paid_amount) + amount)
+    doc.status = "refunded" if doc.paid_amount >= D(doc.total) else "partially_refunded"
+    audit(db, user.company_id, user.id, "credit_note.refund", "payments", payment.id,
+          f"credit note {doc.id} source invoice {source.id} amount {amount}")
+    db.commit(); db.refresh(doc); db.refresh(payment)
+    return {"document": document_out(doc), "payment": payment_out(payment)}
+
+
 @router.get("/api/payments")
 def list_payments(document_id: int = 0, limit: int = 200, offset: int = 0,
                   user: User = Depends(current_user), db: Session = Depends(get_db)):
