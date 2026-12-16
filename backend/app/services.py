@@ -1,4 +1,7 @@
 import re
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from xml.etree import ElementTree as ET
@@ -72,13 +75,33 @@ def calculate(lines, discount_percent=0, shipping=0, tax_inclusive=False, revers
 
 
 def assign_number(db, company, doc):
-    seq = db.query(Sequence).filter_by(company_id=company.id, doc_type=doc.doc_type).first()
-    if not seq:
-        seq = Sequence(company_id=company.id, doc_type=doc.doc_type, next_value=1)
-        db.add(seq)
-        db.flush()
+    """Allocate a tenant/document-type sequence value under a database row lock."""
+    dialect = db.get_bind().dialect.name
+    values = {"company_id": company.id, "doc_type": doc.doc_type, "next_value": 1}
+    if dialect == "postgresql":
+        statement = pg_insert(Sequence).values(**values).on_conflict_do_nothing(
+            index_elements=["company_id", "doc_type"])
+        db.execute(statement)
+    elif dialect == "sqlite":
+        statement = sqlite_insert(Sequence).values(**values).on_conflict_do_nothing(
+            index_elements=["company_id", "doc_type"])
+        db.execute(statement)
+    else:
+        seq = db.query(Sequence).filter_by(company_id=company.id, doc_type=doc.doc_type).with_for_update().first()
+        if not seq:
+            seq = Sequence(**values)
+            db.add(seq)
+            db.flush()
+
+    seq = db.execute(
+        select(Sequence).where(
+            Sequence.company_id == company.id,
+            Sequence.doc_type == doc.doc_type,
+        ).with_for_update()
+    ).scalar_one()
     value = seq.next_value
     seq.next_value += 1
+    db.flush()
     prefix = DOC_PREFIXES.get(doc.doc_type) or company.invoice_prefix or "INV"
     year = (doc.issue_date or date.today()).year
     return f"{prefix}-{year}-{value:04d}"
