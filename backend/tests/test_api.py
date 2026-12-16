@@ -265,6 +265,11 @@ def test_purchase_validation_and_paid_record_protection(client, owner):
         "status": "paid"}).json()
     assert created["status"] == "unpaid" and created["total"] == 110
     assert created["supplier_name"] is None
+    for invalid_amount in ("NaN", "Infinity", "not-a-number", -1):
+        invalid_payment = client.post(
+            f"/api/purchases/{created['id']}/pay", headers=h,
+            json={"amount": invalid_amount})
+        assert invalid_payment.status_code == 422
     paid = client.post(f"/api/purchases/{created['id']}/pay", headers=h,
                        json={"amount": 20})
     assert paid.status_code == 200 and paid.json()["balance_due"] == 90
