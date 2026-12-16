@@ -4,20 +4,19 @@ Run as a separate container/process. Redis coordinates multiple worker replicas;
 database row locks and unique constraints remain the final idempotency boundary.
 """
 import logging
+import os
 import signal
 import time
 from datetime import date
 
 import redis
-from sqlalchemy import and_
-
 from . import config
 from .db import SessionLocal
 from .models import Company, Recurring, User
 from .routers.finance import generate_recurring_document, process_due_reminders
 
 logging.basicConfig(
-    level=getattr(logging, config.__import__("os").getenv("LOG_LEVEL", "INFO").upper(), logging.INFO),
+    level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO),
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 logger = logging.getLogger("nova.automation")
