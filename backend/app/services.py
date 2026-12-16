@@ -199,9 +199,19 @@ def document_pdf(company, doc):
 
 
 # ---------------- UBL 2.1 XML ----------------
-def document_ubl(company, doc):
-    NS = {"cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
-          "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"}
+def document_ubl(company, doc, tax_inclusive=False, reverse_charge=False):
+    """Build a standards-shaped UBL 2.1 Invoice or CreditNote document.
+
+    Country-specific mandatory fields and authority profiles are deliberately
+    not inferred here; those belong in jurisdiction-specific compliance adapters.
+    """
+    if doc.doc_type not in ("invoice", "credit_note"):
+        raise ValueError("UBL export currently supports invoices and credit notes only")
+
+    NS = {
+        "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+        "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
+    }
     for prefix, uri in NS.items():
         ET.register_namespace(prefix, uri)
     root_tag = "CreditNote" if doc.doc_type == "credit_note" else "Invoice"
@@ -211,44 +221,126 @@ def document_ubl(company, doc):
 
     def el(parent, tag, text=None, **attrs):
         prefix, name = tag.split(":")
-        e = ET.SubElement(parent, f"{{{NS[prefix]}}}{name}", attrs)
+        element = ET.SubElement(parent, f"{{{NS[prefix]}}}{name}", attrs)
         if text is not None:
-            e.text = str(text)
-        return e
+            element.text = str(text)
+        return element
+
+    def amount(parent, tag, value):
+        return el(parent, tag, f"{money(value):.2f}", currencyID=doc.currency)
 
     el(root, "cbc:UBLVersionID", "2.1")
     el(root, "cbc:ID", doc.number or f"DRAFT-{doc.id}")
     el(root, "cbc:IssueDate", doc.issue_date.isoformat() if doc.issue_date else date.today().isoformat())
     if doc.due_date:
         el(root, "cbc:DueDate", doc.due_date.isoformat())
+    if doc.doc_type == "credit_note":
+        el(root, "cbc:CreditNoteTypeCode", "381")
+    else:
+        el(root, "cbc:InvoiceTypeCode", "380")
     el(root, "cbc:DocumentCurrencyCode", doc.currency)
-    for party_tag, name, tax_id in (
-            ("cac:AccountingSupplierParty", company.name, company.tax_id),
-            ("cac:AccountingCustomerParty",
-             doc.customer.name if doc.customer else "", doc.customer.tax_id if doc.customer else "")):
-        party = el(el(root, party_tag), "cac:Party")
-        el(el(party, "cac:PartyName"), "cbc:Name", name)
+
+    def add_party(parent_tag, name, tax_id, address):
+        party = el(el(root, parent_tag), "cac:Party")
+        party_name = el(party, "cac:PartyName")
+        el(party_name, "cbc:Name", name or "—")
+        if address:
+            postal = el(party, "cac:PostalAddress")
+            el(postal, "cbc:StreetName", address)
         if tax_id:
-            scheme = el(el(party, "cac:PartyTaxScheme"), "cac:TaxScheme")
+            tax_scheme = el(party, "cac:PartyTaxScheme")
+            el(tax_scheme, "cbc:CompanyID", tax_id)
+            scheme = el(tax_scheme, "cac:TaxScheme")
             el(scheme, "cbc:ID", "VAT")
-            # CompanyID must precede TaxScheme in strict UBL; keep simple & well-formed.
+        legal = el(party, "cac:PartyLegalEntity")
+        el(legal, "cbc:RegistrationName", name or "—")
+
+    add_party("cac:AccountingSupplierParty", company.name, company.tax_id, company.address)
+    customer = doc.customer
+    add_party("cac:AccountingCustomerParty",
+              customer.name if customer else "Customer",
+              customer.tax_id if customer else "",
+              customer.address if customer else "")
+
+    document_discount = D(doc.discount_percent) / Decimal("100")
+    tax_groups = {}
+    line_extension_total = Decimal("0")
+    for index, line in enumerate(doc.lines, 1):
+        quantity = D(line.quantity)
+        rate = D(line.tax_rate)
+        line_discount = D(line.discount_percent) / Decimal("100")
+        gross = quantity * D(line.unit_price) * (Decimal("1") - line_discount)
+        if tax_inclusive and rate > 0:
+            taxable = gross / (Decimal("1") + rate / Decimal("100"))
+            line_tax = gross - taxable
+        else:
+            taxable = gross
+            line_tax = taxable * rate / Decimal("100")
+        if reverse_charge:
+            line_tax = Decimal("0")
+        line_extension_total += taxable
+        taxable_after_document_discount = taxable * (Decimal("1") - document_discount)
+        tax_after_document_discount = line_tax * (Decimal("1") - document_discount)
+        key = str(rate.normalize())
+        group = tax_groups.setdefault(key, {
+            "rate": rate, "taxable": Decimal("0"), "tax": Decimal("0"),
+        })
+        group["taxable"] += taxable_after_document_discount
+        group["tax"] += tax_after_document_discount
+
+        line_tag = "cac:CreditNoteLine" if doc.doc_type == "credit_note" else "cac:InvoiceLine"
+        quantity_tag = "cbc:CreditedQuantity" if doc.doc_type == "credit_note" else "cbc:InvoicedQuantity"
+        line_element = el(root, line_tag)
+        el(line_element, "cbc:ID", index)
+        el(line_element, quantity_tag, str(quantity), unitCode="C62")
+        amount(line_element, "cbc:LineExtensionAmount", taxable)
+        item = el(line_element, "cac:Item")
+        el(item, "cbc:Name", line.description or "Item")
+        category = el(item, "cac:ClassifiedTaxCategory")
+        category_code = "AE" if reverse_charge else ("Z" if rate == 0 else "S")
+        el(category, "cbc:ID", category_code)
+        el(category, "cbc:Percent", f"{rate:.3f}")
+        scheme = el(category, "cac:TaxScheme")
+        el(scheme, "cbc:ID", "VAT")
+        price = el(line_element, "cac:Price")
+        amount(price, "cbc:PriceAmount", line.unit_price)
+        el(price, "cbc:BaseQuantity", "1", unitCode="C62")
+
+    discount_amount = line_extension_total * document_discount
+    shipping = D(doc.shipping)
+    if discount_amount > 0:
+        allowance = el(root, "cac:AllowanceCharge")
+        el(allowance, "cbc:ChargeIndicator", "false")
+        el(allowance, "cbc:AllowanceChargeReason", "Document discount")
+        amount(allowance, "cbc:Amount", discount_amount)
+    if shipping > 0:
+        charge = el(root, "cac:AllowanceCharge")
+        el(charge, "cbc:ChargeIndicator", "true")
+        el(charge, "cbc:AllowanceChargeReason", "Shipping")
+        amount(charge, "cbc:Amount", shipping)
+
     tax_total = el(root, "cac:TaxTotal")
-    el(tax_total, "cbc:TaxAmount", f"{money(doc.tax_total):.2f}", currencyID=doc.currency)
+    amount(tax_total, "cbc:TaxAmount", doc.tax_total)
+    for group in tax_groups.values():
+        subtotal = el(tax_total, "cac:TaxSubtotal")
+        amount(subtotal, "cbc:TaxableAmount", group["taxable"])
+        amount(subtotal, "cbc:TaxAmount", group["tax"])
+        category = el(subtotal, "cac:TaxCategory")
+        code = "AE" if reverse_charge else ("Z" if group["rate"] == 0 else "S")
+        el(category, "cbc:ID", code)
+        el(category, "cbc:Percent", f"{group['rate']:.3f}")
+        scheme = el(category, "cac:TaxScheme")
+        el(scheme, "cbc:ID", "VAT")
+
     monetary = el(root, "cac:LegalMonetaryTotal")
-    el(monetary, "cbc:LineExtensionAmount", f"{money(doc.subtotal):.2f}", currencyID=doc.currency)
-    el(monetary, "cbc:TaxExclusiveAmount", f"{money(doc.subtotal):.2f}", currencyID=doc.currency)
-    el(monetary, "cbc:TaxInclusiveAmount", f"{money(doc.total):.2f}", currencyID=doc.currency)
-    el(monetary, "cbc:PayableAmount",
-       f"{money(D(doc.total) - D(doc.paid_amount)):.2f}", currencyID=doc.currency)
-    line_tag = "cac:CreditNoteLine" if doc.doc_type == "credit_note" else "cac:InvoiceLine"
-    qty_tag = "cbc:CreditedQuantity" if doc.doc_type == "credit_note" else "cbc:InvoicedQuantity"
-    for i, ln in enumerate(doc.lines, 1):
-        line = el(root, line_tag)
-        el(line, "cbc:ID", i)
-        el(line, qty_tag, str(ln.quantity))
-        el(line, "cbc:LineExtensionAmount", f"{money(ln.line_total):.2f}", currencyID=doc.currency)
-        item = el(line, "cac:Item")
-        el(item, "cbc:Name", ln.description or "Item")
-        price = el(line, "cac:Price")
-        el(price, "cbc:PriceAmount", f"{money(ln.unit_price):.2f}", currencyID=doc.currency)
+    amount(monetary, "cbc:LineExtensionAmount", line_extension_total)
+    amount(monetary, "cbc:TaxExclusiveAmount", D(doc.total) - D(doc.tax_total))
+    amount(monetary, "cbc:TaxInclusiveAmount", doc.total)
+    if discount_amount > 0:
+        amount(monetary, "cbc:AllowanceTotalAmount", discount_amount)
+    if shipping > 0:
+        amount(monetary, "cbc:ChargeTotalAmount", shipping)
+    if D(doc.paid_amount) > 0:
+        amount(monetary, "cbc:PrepaidAmount", doc.paid_amount)
+    amount(monetary, "cbc:PayableAmount", D(doc.total) - D(doc.paid_amount))
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
