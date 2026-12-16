@@ -1506,6 +1506,7 @@ function Tax() {
         tax_inclusive: !!settings.tax_inclusive,
         reverse_charge: !!settings.reverse_charge,
         required_fields: Array.isArray(settings.required_fields) ? settings.required_fields : [],
+        required_fields_text: Array.isArray(settings.required_fields) ? settings.required_fields.join(', ') : '',
       });
     }
   }, [settingsQ.data]); // eslint-disable-line
@@ -1536,7 +1537,7 @@ function Tax() {
         ...form,
         tax_id: String(form.tax_id || '').trim(),
         rates: normalizedRates,
-        required_fields: form.required_fields,
+        required_fields: form.required_fields_text.split(',').map((value) => value.trim()).filter(Boolean),
       });
       notify(t('saved'));
       settingsQ.reload();
@@ -1593,8 +1594,8 @@ function Tax() {
                 <label className="check"><input type="checkbox" checked={form.reverse_charge} onChange={(event) => setForm({ ...form, reverse_charge: event.target.checked })} />{t('reverseCharge')}</label>
               </Field>
               <Field label={t('requiredTaxFields')}>
-                <input value={form.required_fields.join(', ')} onChange={(event) => setForm({
-                  ...form, required_fields: event.target.value.split(',').map((value) => value.trim()).filter(Boolean),
+                <input value={form.required_fields_text} onChange={(event) => setForm({
+                  ...form, required_fields_text: event.target.value,
                 })} placeholder="company_name, company_tax_id" />
               </Field>
               <button className="btn" disabled={busy}>{busy ? t('loading') : t('save')}</button>
