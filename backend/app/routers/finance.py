@@ -207,8 +207,8 @@ async def refund_credit_note(doc_id: int, request: Request,
     ).with_for_update().first()
     if not doc:
         raise HTTPException(404, "Not found")
-    if doc.doc_type != "credit_note":
-        raise HTTPException(409, "Only credit notes can be refunded through this endpoint")
+    if doc.doc_type != "credit_note" or not doc.customer_id or doc.supplier_id:
+        raise HTTPException(409, "This refund endpoint is only for customer credit notes")
     if doc.status in ("draft", "cancelled", "refunded"):
         raise HTTPException(409, f"Cannot refund a {doc.status} credit note")
     source = db.query(Document).filter(
@@ -286,6 +286,8 @@ async def create_payment(request: Request, user: User = Depends(require_write),
         raise HTTPException(409, f"Cannot pay a {doc.status} document; issue it first")
     if doc.doc_type not in ("invoice", "debit_note"):
         raise HTTPException(409, "Only invoices and debit notes can receive customer payments")
+    if doc.supplier_id and not doc.customer_id:
+        raise HTTPException(409, "Supplier invoices are settled through the purchasing workflow")
     try:
         amount = D(body.get("amount"))
     except (InvalidOperation, ValueError, TypeError):
