@@ -325,8 +325,21 @@ def test_pdf_and_ubl_and_public_portal(client, owner):
     pdf = client.get(f"/api/documents/{doc['id']}/pdf", headers=h)
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
     ubl = client.get(f"/api/documents/{doc['id']}/ubl", headers=h)
-    root = ET.fromstring(ubl.content)  # well-formed
+    root = ET.fromstring(ubl.content)
     assert root.tag.endswith("Invoice")
+    ns = {"cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+          "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"}
+    assert root.find("cbc:InvoiceTypeCode", ns).text == "380"
+    assert root.find("cac:TaxTotal/cac:TaxSubtotal/cbc:TaxableAmount", ns) is not None
+    assert root.find("cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme", ns) is not None
+    quotation = client.post("/api/documents", headers=h, json={
+        "doc_type": "quotation",
+        "lines": [{"description": "Quote", "quantity": 1, "unit_price": 10}]}).json()
+    assert client.get(f"/api/documents/{quotation['id']}/ubl", headers=h).status_code == 422
+    credit_note = client.post(f"/api/documents/{doc['id']}/convert", headers=h,
+                              json={"target_type": "credit_note"}).json()
+    credit_xml = client.get(f"/api/documents/{credit_note['id']}/ubl", headers=h)
+    assert ET.fromstring(credit_xml.content).tag.endswith("CreditNote")
     pub = client.get(f"/api/public/invoices/{doc['public_token']}")
     assert pub.status_code == 200 and pub.json()["document"]["number"] == doc["number"]
     assert "public_token" not in pub.json()["document"]
