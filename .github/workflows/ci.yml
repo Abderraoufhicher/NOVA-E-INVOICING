@@ -109,6 +109,10 @@ jobs:
           done
           test "$frontend_healthy" -eq 1
           grep -q 'NOVA E-Invoicing' /tmp/nova-frontend.html
+          frontend_headers=$(curl -fsSI http://127.0.0.1:3000/)
+          printf '%s' "$frontend_headers" | grep -qi '^content-security-policy:'
+          printf '%s' "$frontend_headers" | grep -qi '^x-content-type-options: nosniff'
+          printf '%s' "$frontend_headers" | grep -qi '^x-frame-options: DENY'
           response=$(curl -fsS -X POST http://127.0.0.1:8000/api/auth/register \
             -H 'Content-Type: application/json' \
             -d '{"email":"smoke@example.com","password":"smoke-password-123","company_name":"Smoke Test","slug":"smoke-test"}')
