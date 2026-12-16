@@ -127,7 +127,7 @@ def run_reminder_jobs(redis_client, today):
                 created = process_due_reminders(db, operator, today)
                 db.commit()
                 # Run once per company/day after success; failures release the lease for retry.
-                extend_lock(redis_client, key, token, 23 * 60 * 60)
+                extend_lock(redis_client, key, token, 25 * 60 * 60)
                 if created:
                     logger.info("Created %s reminder(s) for company %s", len(created), company_id)
             except Exception:
