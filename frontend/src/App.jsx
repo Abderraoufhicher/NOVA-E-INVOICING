@@ -1014,6 +1014,7 @@ function Catalog() {
 function Purchases() {
   const { t, notify } = useApp();
   const [paying, setPaying] = useState(null);
+  const [history, setHistory] = useState(null);
   const suppliersQ = useFetch('/api/suppliers');
   const supplierOptions = asArray(suppliersQ.data).map((supplier) => ({
     value: supplier.id, label: supplier.name,
@@ -1044,15 +1045,19 @@ function Purchases() {
           { key: 'status', label: 'status', status: true },
         ]}
         extraActions={(record, reload) => (
-          <button className="btn soft sm" disabled={Number(record.balance_due) <= 0}
-            onClick={() => setPaying({ record, reload })}>{t('pay')}</button>
+          <>
+            <button className="btn soft sm" disabled={Number(record.balance_due) <= 0}
+              onClick={() => setPaying({ record, reload })}>{t('pay')}</button>
+            <button className="btn ghost sm" onClick={() => setHistory(record)}>{t('paymentHistory')}</button>
+          </>
         )} />
       {paying && <AmountModal title={t('payNow')} initial={paying.record.balance_due ?? paying.record.total}
         onClose={() => setPaying(null)}
-        onSubmit={async (amount) => {
-          await api.post(`/api/purchases/${paying.record.id}/pay`, { amount });
+        onSubmit={async (payment) => {
+          await api.post(`/api/purchases/${paying.record.id}/pay`, payment);
           notify(t('actionDone')); paying.reload(); setPaying(null);
         }} />}
+      {history && <PurchasePaymentsHistory record={history} onClose={() => setHistory(null)} />}
     </>
   );
 }
@@ -1061,14 +1066,67 @@ function AmountModal({ title, initial, onClose, onSubmit }) {
   const { t } = useApp();
   const { busy, error, run } = useSubmit();
   const [amount, setAmount] = useState(initial ?? '');
+  const [method, setMethod] = useState('bank_transfer');
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [reference, setReference] = useState('');
+  const [notes, setNotes] = useState('');
   return (
     <Modal title={title} onClose={onClose}>
       {error && <div className="banner err">⚠️<span>{error}</span></div>}
-      <form onSubmit={async (e) => { e.preventDefault(); await run(() => onSubmit(Number(amount))); }}>
-        <Field label={t('amount')}><input type="number" min="0" step="any" required value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+      <form onSubmit={async (e) => {
+        e.preventDefault();
+        await run(() => onSubmit({ amount: Number(amount), method, date, reference, notes }));
+      }}>
+        <Field label={t('amount')}><input type="number" min="0.01" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+        <Field label={t('method')}>
+          <select value={method} onChange={(e) => setMethod(e.target.value)}>
+            <option value="bank_transfer">{t('methodBank')}</option>
+            <option value="cash">{t('methodCash')}</option>
+            <option value="card">{t('methodCard')}</option>
+            <option value="other">{t('methodOther')}</option>
+          </select>
+        </Field>
+        <Field label={t('paymentDate')}><input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label={t('reference')}><input value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
+        <Field label={t('notes')}><textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
         <div className="row"><button type="button" className="btn ghost" onClick={onClose}>{t('cancel')}</button><span className="spacer" />
           <button className="btn" disabled={busy}>{busy ? t('loading') : t('save')}</button></div>
       </form>
+    </Modal>
+  );
+}
+
+function PurchasePaymentsHistory({ record, onClose }) {
+  const { t, locale, notify } = useApp();
+  const { data, loading, error, reload } = useFetch(`/api/purchases/${record.id}/payments`);
+  const payments = asArray(data);
+  const refund = async (payment) => {
+    if (!window.confirm(t('confirmAction'))) return;
+    try {
+      await api.post(`/api/purchases/${record.id}/payments/${payment.id}/refund`, {});
+      notify(t('actionDone')); reload();
+    } catch (err) {
+      notify(err.network ? t('backendDown') : err.message, true);
+    }
+  };
+  return (
+    <Modal title={t('paymentHistory')} onClose={onClose}>
+      {loading ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : payments.length === 0 ? <Empty /> : (
+        <div className="table-wrap"><table>
+          <thead><tr><th>{t('paymentDate')}</th><th>{t('amount')}</th><th>{t('method')}</th><th>{t('reference')}</th><th>{t('status')}</th><th>{t('actions')}</th></tr></thead>
+          <tbody>{payments.map((payment) => (
+            <tr key={payment.id}>
+              <td className="num">{fmtDate(locale, payment.date)}</td>
+              <td className="num">{fmtMoney(locale, payment.amount, record.currency)}</td>
+              <td>{payment.method}</td><td>{payment.reference || '—'}</td>
+              <td><StatusBadge status={payment.status} /></td>
+              <td>{payment.status === 'completed' && (
+                <button className="btn danger sm" onClick={() => refund(payment)}>{t('refund')}</button>
+              )}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
     </Modal>
   );
 }
