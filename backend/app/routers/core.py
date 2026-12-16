@@ -55,8 +55,9 @@ async def patch_company(request: Request, user: User = Depends(require_roles("ow
             if not isinstance(body[field], str) or len(body[field]) > limit:
                 raise HTTPException(422, f"{field} must be a string of at most {limit} characters")
             body[field] = body[field].strip()
-    if "name" in body and not body["name"]:
-        raise HTTPException(422, "Company name cannot be empty")
+    for field in ("name", "slug", "brand_color", "currency", "language", "invoice_prefix"):
+        if field in body and not body[field]:
+            raise HTTPException(422, f"{field} cannot be empty")
     if body.get("email") and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", body["email"]):
         raise HTTPException(422, "Company email is invalid")
     if body.get("website") and not re.match(r"^https?://[^\s/$.?#].[^\s]*$", body["website"], re.I):
