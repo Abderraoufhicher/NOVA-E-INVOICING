@@ -42,6 +42,8 @@ def set_lines(db, doc, lines):
     if shipping < 0 or shipping > Decimal("999999999999.99"):
         raise HTTPException(422, "shipping must be a non-negative supported amount")
 
+    company = db.get(Company, doc.company_id)
+    default_tax_rate = D(company.default_tax_rate or 0) if company else Decimal("0")
     validated_lines = []
     for index, line in enumerate(lines, start=1):
         if not isinstance(line, dict):
@@ -53,7 +55,7 @@ def set_lines(db, doc, lines):
             raise HTTPException(422, f"Line {index} description must be 500 characters or fewer")
         quantity = _validated_decimal(line.get("quantity", 1), f"Line {index} quantity", "1")
         unit_price = _validated_decimal(line.get("unit_price", 0), f"Line {index} unit_price")
-        tax_rate = _validated_decimal(line.get("tax_rate", 0), f"Line {index} tax_rate")
+        tax_rate = _validated_decimal(line.get("tax_rate", default_tax_rate), f"Line {index} tax_rate")
         discount = _validated_decimal(line.get("discount_percent", 0), f"Line {index} discount_percent")
         if quantity <= 0 or quantity > Decimal("99999999999.999"):
             raise HTTPException(422, f"Line {index} quantity must be positive and within supported limits")
