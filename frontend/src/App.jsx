@@ -585,7 +585,7 @@ function Documents() {
       <div className="card">
         {loading ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : docs.length === 0 ? <Empty /> : (
           <div className="table-wrap"><table>
-            <thead><tr><th>{t('number')}</th><th>{t('docType')}</th><th>{t('customer')}</th><th>{t('issueDate')}</th><th>{t('dueDate')}</th><th>{t('total')}</th><th>{t('balance')}</th><th>{t('status')}</th><th>{t('actions')}</th></tr></thead>
+            <thead><tr><th>{t('number')}</th><th>{t('docType')}</th><th>{t('customer')}</th><th>{t('issueDate')}</th><th>{t('dueDate')}</th><th>{t('total')}</th><th>{t('balance')}</th><th>{t('status')}</th><th>{t('memberSince')}</th></tr></thead>
             <tbody>{docs.map((d) => (
               <tr key={d.id}>
                 <td><a href={`#/documents/${d.id}`} style={{ fontWeight: 800, color: 'var(--brand)' }}>{d.number || `#${d.id}`}</a></td>
@@ -1366,13 +1366,13 @@ function Team() {
               <tr key={r.id}>
                 <td><b>{r.name || '—'}</b></td><td>{r.email || '—'}</td>
                 <td>
-                  <select style={{ width: 'auto', padding: '7px 10px' }} value={r.role || 'member'} aria-label={t('role')}
+                  <select style={{ width: 'auto', padding: '7px 10px' }} value={r.role || 'read_only'} disabled={r.role === 'owner'} aria-label={t('role')}
                     onChange={(e) => patch(r, { role: e.target.value })}>
                     {roles.map((role) => <option key={role} value={role}>{t(`role_${role}`)}</option>)}
                   </select>
                 </td>
-                <td>{r.status ? <StatusBadge status={r.status} /> : <StatusBadge status={r.is_active === false ? 'inactive' : 'active'} />}</td>
-                <td className="num">{r.joined_at ? fmtDate(locale, r.joined_at) : ''}</td>
+                <td>{r.status ? <StatusBadge status={r.status} /> : <StatusBadge status={r.active === false ? 'inactive' : 'active'} />}</td>
+                <td className="num">{r.created_at ? fmtDate(locale, r.created_at) : ''}</td>
               </tr>
             ))}</tbody>
           </table></div>
