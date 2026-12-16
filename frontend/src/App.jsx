@@ -1393,47 +1393,95 @@ function Reminders() {
 }
 
 /* ================= Reports ================= */
-const REPORT_KINDS = ['sales', 'tax', 'customers', 'payments', 'expenses', 'aging'];
+const REPORT_KINDS = [
+  { key: 'sales', endpoint: 'sales' },
+  { key: 'tax', endpoint: 'tax' },
+  { key: 'customers', endpoint: 'customer-balances' },
+  { key: 'payments', endpoint: 'collections' },
+  { key: 'expenses', endpoint: 'expenses' },
+  { key: 'aging', endpoint: 'aging' },
+  { key: 'purchases', endpoint: 'purchases' },
+];
 function Reports() {
   const { t, locale, notify } = useApp();
   const [kind, setKind] = useState('sales');
-  const [state, setState] = useState({ rows: null, loading: false, error: null });
-  const generate = async () => {
-    setState({ rows: null, loading: true, error: null });
-    try {
-      const data = await api.get(`/api/reports/${kind}`);
-      let rows = asArray(data);
-      if (!rows.length && data && typeof data === 'object') {
-        const summary = data.summary || data.totals || data;
-        rows = Object.entries(summary).filter(([, v]) => ['string', 'number'].includes(typeof v))
-          .map(([k, v]) => ({ metric: k, value: v }));
-      }
-      if (typeof data === 'string') rows = parseCsv(data);
-      setState({ rows, loading: false, error: null });
-    } catch (error) { setState({ rows: null, loading: false, error }); }
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [state, setState] = useState({ rows: null, totals: null, loading: false, error: null });
+  const selected = REPORT_KINDS.find((item) => item.key === kind) || REPORT_KINDS[0];
+  const reportUrl = (format = 'json') => {
+    const params = new URLSearchParams();
+    if (dateFrom) params.set('from', dateFrom);
+    if (dateTo) params.set('to', dateTo);
+    if (format !== 'json') params.set('format', format);
+    const query = params.toString();
+    return `/api/reports/${selected.endpoint}${query ? `?${query}` : ''}`;
   };
-  useEffect(() => { generate(); }, [kind]); // eslint-disable-line
-  const cols = state.rows?.length ? Object.keys(state.rows[0]) : [];
+  const generate = async () => {
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      setState({ rows: null, totals: null, loading: false, error: new Error(t('invalidDateRange')) });
+      return;
+    }
+    setState({ rows: null, totals: null, loading: true, error: null });
+    try {
+      const data = await api.get(reportUrl());
+      const rows = Array.isArray(data) ? data : Array.isArray(data?.rows) ? data.rows : [];
+      setState({ rows, totals: data?.totals ?? null, loading: false, error: null });
+    } catch (error) {
+      setState({ rows: null, totals: null, loading: false, error });
+    }
+  };
+  const columns = state.rows?.length ? Object.keys(state.rows[0]) : [];
+  const totalEntries = state.totals && typeof state.totals === 'object'
+    ? Object.entries(state.totals) : [];
   return (
     <>
       <PageHead title={t('reportsTitle')} sub={t('reportsSub')}>
-        <button className="btn ghost" onClick={async () => {
-          try { await download(`/api/reports/${kind}?format=csv`, `${kind}-report.csv`); }
+        <button className="btn ghost" disabled={state.loading} onClick={async () => {
+          try { await download(reportUrl('csv'), `${kind}-report.csv`); }
           catch (e) { notify(e.network ? t('backendDown') : e.message, true); }
         }}>⬇ {t('downloadCsv')}</button>
-        <button className="btn" onClick={generate}>{t('generate')}</button>
+        <button className="btn" disabled={state.loading} onClick={generate}>{t('generate')}</button>
       </PageHead>
       <div className="tabs">
-        {REPORT_KINDS.map((k) => <button key={k} className={`tab ${kind === k ? 'on' : ''}`} onClick={() => setKind(k)}>{t(`report_${k}`)}</button>)}
+        {REPORT_KINDS.map((item) => <button key={item.key} className={`tab ${kind === item.key ? 'on' : ''}`} onClick={() => setKind(item.key)}>{t(`report_${item.key}`)}</button>)}
       </div>
+      <div className="card">
+        <div className="grid two">
+          <Field label={t('startDate')}><input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></Field>
+          <Field label={t('endDate')}><input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></Field>
+        </div>
+        {dateFrom && dateTo && dateFrom > dateTo && <p className="error">{t('invalidDateRange')}</p>}
+        <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+          <button className="btn" disabled={state.loading || (!!dateFrom && !!dateTo && dateFrom > dateTo)} onClick={generate}>{t('generate')}</button>
+        </div>
+      </div>
+      {totalEntries.length > 0 && (
+        <div className="grid two">
+          {totalEntries.map(([currency, values]) => (
+            <div className="card" key={currency}>
+              <h3>{currency === 'total' ? t('reportTotals') : currency}</h3>
+              {values && typeof values === 'object'
+                ? Object.entries(values).map(([key, value]) => (
+                  <div className="row" key={key}><span className="muted">{t(key) === key ? key.replace(/_/g, ' ') : t(key)}</span><strong className="num">{typeof value === 'number' ? fmtNumber(locale, value) : String(value ?? '—')}</strong></div>
+                ))
+                : <strong className="num">{typeof values === 'number' ? fmtNumber(locale, values) : String(values ?? '—')}</strong>}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="card">
         {state.loading ? <Loading /> : state.error ? <ErrorState error={state.error} onRetry={generate} />
           : !state.rows?.length ? <Empty /> : (
             <div className="table-wrap"><table>
-              <thead><tr>{cols.map((c) => <th key={c}>{c.replace(/_/g, ' ')}</th>)}</tr></thead>
-              <tbody>{state.rows.map((r, i) => (
-                <tr key={i}>{cols.map((c) => <td key={c} className={typeof r[c] === 'number' ? 'num' : ''}>
-                  {typeof r[c] === 'number' ? fmtNumber(locale, r[c]) : String(r[c] ?? '—')}</td>)}</tr>
+              <thead><tr>{columns.map((column) => <th key={column}>{column.replace(/_/g, ' ')}</th>)}</tr></thead>
+              <tbody>{state.rows.map((row, index) => (
+                <tr key={index}>{columns.map((column) => {
+                  const value = row[column];
+                  return <td key={column} className={typeof value === 'number' ? 'num' : ''}>
+                    {typeof value === 'number' ? fmtNumber(locale, value) : String(value ?? '—')}
+                  </td>;
+                })}</tr>
               ))}</tbody>
             </table></div>
           )}
@@ -1441,13 +1489,6 @@ function Reports() {
     </>
   );
 }
-function parseCsv(text) {
-  const lines = text.trim().split(/\r?\n/);
-  if (lines.length < 2) return [];
-  const head = lines[0].split(',').map((s) => s.trim());
-  return lines.slice(1).map((line) => Object.fromEntries(line.split(',').map((v, i) => [head[i], v.trim()])));
-}
-
 /* ================= Tax & compliance ================= */
 function Tax() {
   const { t, notify } = useApp();
