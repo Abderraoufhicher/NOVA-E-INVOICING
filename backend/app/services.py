@@ -186,7 +186,8 @@ def document_pdf(company, doc):
     labels = {
         "en": {
             "invoice": "Invoice", "credit_note": "Credit note", "company": "Company", "supplier": "Supplier",
-            "tax_id": "Tax ID", "number": "Document number", "issue": "Issue date",
+            "tax_id": "Tax ID", "registration": "Registration no.", "address": "Address",
+            "bank_details": "Bank details", "number": "Document number", "issue": "Issue date",
             "due": "Due date", "status": "Status", "currency": "Currency",
             "customer": "Billed to", "description": "Description", "quantity": "Qty",
             "unit_price": "Unit price", "tax_rate": "Tax rate", "line_total": "Line total",
@@ -196,7 +197,8 @@ def document_pdf(company, doc):
         },
         "ar": {
             "invoice": "فاتورة", "credit_note": "إشعار دائن", "company": "الشركة", "supplier": "المورد",
-            "tax_id": "الرقم الضريبي", "number": "رقم المستند", "issue": "تاريخ الإصدار",
+            "tax_id": "الرقم الضريبي", "registration": "رقم السجل التجاري", "address": "العنوان",
+            "bank_details": "تفاصيل البنك", "number": "رقم المستند", "issue": "تاريخ الإصدار",
             "due": "تاريخ الاستحقاق", "status": "الحالة", "currency": "العملة",
             "customer": "فاتورة إلى", "description": "الوصف", "quantity": "الكمية",
             "unit_price": "سعر الوحدة", "tax_rate": "نسبة الضريبة", "line_total": "إجمالي السطر",
@@ -206,7 +208,8 @@ def document_pdf(company, doc):
         },
         "fr": {
             "invoice": "Facture", "credit_note": "Avoir", "company": "Entreprise", "supplier": "Fournisseur",
-            "tax_id": "Identifiant fiscal", "number": "Numéro du document", "issue": "Date d’émission",
+            "tax_id": "Identifiant fiscal", "registration": "N° d’immatriculation", "address": "Adresse",
+            "bank_details": "Coordonnées bancaires", "number": "Numéro du document", "issue": "Date d’émission",
             "due": "Date d’échéance", "status": "Statut", "currency": "Devise",
             "customer": "Facturé à", "description": "Description", "quantity": "Qté",
             "unit_price": "Prix unitaire", "tax_rate": "Taux de taxe", "line_total": "Total ligne",
@@ -245,11 +248,15 @@ def document_pdf(company, doc):
     title = f"{words[title_key]} {doc.number or words['draft']}"
     purchase_document = bool(doc.supplier_id and not doc.customer_id)
     supplier = doc.supplier if purchase_document else None
-    recipient_name = company.name if purchase_document else (doc.customer.name if doc.customer else "")
+    company_name = company.legal_name or company.name
+    recipient_name = company_name if purchase_document else (doc.customer.name if doc.customer else "")
     recipient_tax_id = company.tax_id if purchase_document else (doc.customer.tax_id if doc.customer else "")
     recipient_address = company.address if purchase_document else (doc.customer.address if doc.customer else "")
-    issuer_name = supplier.name if supplier else company.name
+    recipient_registration = company.registration_number if purchase_document else ""
+    issuer_name = supplier.name if supplier else company_name
     issuer_tax_id = supplier.tax_id if supplier else company.tax_id
+    issuer_address = supplier.address if supplier else company.address
+    issuer_registration = "" if supplier else company.registration_number
     buffer = BytesIO()
     pdf = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=38, leftMargin=38,
                             topMargin=42, bottomMargin=42, title=title,
@@ -262,6 +269,8 @@ def document_pdf(company, doc):
     metadata = [
         [para(words["supplier"] if purchase_document else words["company"], bold), para(issuer_name or "—")],
         [para(words["tax_id"], bold), para(issuer_tax_id or "—")],
+        [para(words["address"], bold), para(issuer_address or "—")],
+        [para(words["registration"], bold), para(issuer_registration or "—")],
         [para(words["number"], bold), para(doc.number or words["draft"])],
         [para(words["issue"], bold), para(display_date(doc.issue_date))],
         [para(words["due"], bold), para(display_date(doc.due_date))],
@@ -285,9 +294,9 @@ def document_pdf(company, doc):
         if recipient_tax_id:
             customer_meta.append([para(words["tax_id"], bold), para(recipient_tax_id)])
         if recipient_address:
-            customer_meta.append([para("Address" if language not in ("ar", "fr") else
-                                       ("العنوان" if language == "ar" else "Adresse"), bold),
-                                  para(recipient_address)])
+            customer_meta.append([para(words["address"], bold), para(recipient_address)])
+        if recipient_registration:
+            customer_meta.append([para(words["registration"], bold), para(recipient_registration)])
         if rtl:
             customer_meta = [list(reversed(row)) for row in customer_meta]
         if customer_meta:
@@ -352,6 +361,10 @@ def document_pdf(company, doc):
     story.append(total_table)
     if doc.notes:
         story.extend([Spacer(1, 16), para(words["notes"], section), para(doc.notes, base)])
+    if company.bank_details:
+        story.extend([Spacer(1, 14), para(words["bank_details"], section), para(company.bank_details, base)])
+    if company.footer_text:
+        story.extend([Spacer(1, 10), para(company.footer_text, small)])
 
     def footer(canvas, _document):
         canvas.saveState()
