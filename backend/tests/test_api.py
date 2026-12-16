@@ -4,7 +4,11 @@ from conftest import make_customer, make_invoice, register
 
 
 def test_health(client):
-    assert client.get("/health").json() == {"status": "ok", "service": "nova-e-invoicing", "database": "ok"}
+    response = client.get("/health")
+    assert response.json() == {"status": "ok", "service": "nova-e-invoicing", "database": "ok"}
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
 
 
 def test_register_login_me_and_slug(client):
