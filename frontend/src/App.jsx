@@ -614,7 +614,7 @@ function Documents() {
 }
 
 /* ================= Document editor ================= */
-const blankLine = () => ({ description: '', quantity: 1, unit_price: 0, tax_rate: 0, discount_percent: 0 });
+const blankLine = (taxRate = 0) => ({ description: '', quantity: 1, unit_price: 0, tax_rate: Number(taxRate) || 0, discount_percent: 0 });
 
 function DocumentEditor({ id }) {
   const { t, locale, notify, me } = useApp();
@@ -632,6 +632,7 @@ function DocumentEditor({ id }) {
   const taxRates = Array.isArray(taxSettingsQ.data?.rates) ? taxSettingsQ.data.rates : [];
   const taxSettings = taxSettingsQ.data || {};
   const company = me?.company || {};
+  const defaultTaxRate = Number(company.default_tax_rate) || 0;
 
   useEffect(() => {
     if (isNew) {
@@ -640,14 +641,14 @@ function DocumentEditor({ id }) {
       setDoc({
         doc_type: params.get('type') || 'invoice', customer_id: '', issue_date: today, due_date: due,
         currency: company.currency || 'USD', language: locale, status: 'draft', notes: '',
-        discount_percent: 0, shipping: 0, lines: [blankLine()],
+        discount_percent: 0, shipping: 0, lines: [blankLine(defaultTaxRate)],
       });
       return;
     }
     (async () => {
       try {
         const d = await api.get(`/api/documents/${id}`);
-        setDoc({ ...d, lines: (d.lines?.length ? d.lines : [blankLine()]) });
+        setDoc({ ...d, lines: (d.lines?.length ? d.lines : [blankLine(defaultTaxRate)]) });
       } catch (e) { setError(e); } finally { setLoading(false); }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -761,7 +762,7 @@ function DocumentEditor({ id }) {
               ))}
             </tbody>
           </table></div>
-          <button className="btn soft sm" style={{ marginBlockStart: 12 }} onClick={() => setDoc((d) => ({ ...d, lines: [...d.lines, blankLine()] }))}>＋ {t('addLine')}</button>
+          <button className="btn soft sm" style={{ marginBlockStart: 12 }} onClick={() => setDoc((d) => ({ ...d, lines: [...d.lines, blankLine(defaultTaxRate)] }))}>＋ {t('addLine')}</button>
           <div style={{ height: 16 }} />
           <Field label={t('notes')}><textarea rows={3} value={doc.notes || ''} onChange={(e) => set('notes', e.target.value)} /></Field>
         </div>
@@ -1767,6 +1768,7 @@ function Company() {
         name: c.name || '', legal_name: c.legal_name || '', email: c.email || '', phone: c.phone || '',
         website: c.website || '', address: c.address || '', city: c.city || '', country: c.country || 'AE',
         currency: c.currency || 'USD', language: c.language || 'ar', tax_id: c.tax_id || '',
+        default_tax_rate: Number(c.default_tax_rate) || 0,
         registration_number: c.registration_number || '', invoice_prefix: c.invoice_prefix || '',
         brand_color: c.brand_color || '#2563eb', logo_url: c.logo_url || '',
         bank_details: c.bank_details || '', footer_text: c.footer_text || '',
@@ -1801,6 +1803,7 @@ function Company() {
               <Field label={t('taxNumber')}><input value={form.tax_id} onChange={(e) => set('tax_id', e.target.value)} /></Field>
               <Field label={t('registrationNumber')}><input value={form.registration_number} onChange={(e) => set('registration_number', e.target.value)} /></Field>
               <Field label={t('invoicePrefix')}><input value={form.invoice_prefix} onChange={(e) => set('invoice_prefix', e.target.value)} /></Field>
+              <Field label={t('vatRate')}><input type="number" min="0" max="100" step="0.001" value={form.default_tax_rate} onChange={(e) => set('default_tax_rate', e.target.value)} /></Field>
               <Field label={t('logoUrl')}><input value={form.logo_url} onChange={(e) => set('logo_url', e.target.value)} /></Field>
               <Field label={t('primaryColor')}>
                 <div className="row"><input type="color" style={{ width: 64, padding: 4, height: 46 }} value={form.brand_color} onChange={(e) => set('brand_color', e.target.value)} />
