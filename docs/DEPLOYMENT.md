@@ -18,7 +18,7 @@ For local Docker Compose, copy the root `.env.example` to `.env`, replace all ex
 Docker Compose runs a one-shot `migrate` service after PostgreSQL is healthy and blocks the API and scheduler until `alembic upgrade head` succeeds. Review migrations and take a verified backup before each production release. For managed deployments outside Compose, run `alembic upgrade head` as an explicit release step before routing traffic to the new API version. Verify the migration revision and application health after deployment.
 
 ## Networking and TLS
-Expose the frontend and API behind HTTPS. Configure DNS and certificates for the app domain and wildcard workspace subdomains. Ensure `CORS_ORIGINS` contains only trusted frontend origins, including scheme and port where applicable.
+Expose the frontend and API behind HTTPS. Configure DNS and certificates for the app domain and wildcard workspace subdomains. Ensure `CORS_ORIGINS` contains only trusted frontend origins, including scheme and port where applicable. In production, the API also derives a strict HTTPS origin pattern for the configured `BASE_DOMAIN` and one-level tenant subdomains, so each workspace origin can call the shared API without enabling wildcard CORS.
 
 ## Email and payments
 Configure SMTP with a verified sender domain and SPF/DKIM/DMARC. Without SMTP, password reset and reminder emails cannot be delivered. For non-Docker backend deployments, install `fonts-noto-core` and `fonts-dejavu-core` at the OS level; the PDF renderer requires an Arabic-capable Unicode font. Payment integrations must use provider-issued credentials, verified webhook signatures, idempotent webhook processing, and separate sandbox/live environments.
