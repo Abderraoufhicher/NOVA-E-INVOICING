@@ -202,6 +202,7 @@ const ENTRIES = {
   status_sent: ['Sent', 'مرسلة', 'Envoyée'],
   status_paid: ['Paid', 'مدفوعة', 'Payée'],
   status_partially_paid: ['Partially paid', 'مدفوعة جزئيًا', 'Partiellement payée'],
+  status_partially_refunded: ['Partially refunded', 'مستردة جزئيًا', 'Partiellement remboursée'],
   status_overdue: ['Overdue', 'متأخرة', 'En retard'],
   status_cancelled: ['Cancelled', 'ملغاة', 'Annulée'],
   status_accepted: ['Accepted', 'مقبولة', 'Acceptée'],
