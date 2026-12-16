@@ -276,6 +276,7 @@ const ENTRIES = {
   sentAt: ['Sent at', 'أُرسل في', 'Envoyé le'],
   recipient: ['Recipient', 'المستلم', 'Destinataire'],
   recurringTitle: ['Recurring billing', 'الفوترة المتكررة', 'Facturation récurrente'],
+  billingUnavailable: ['Paid plans are unavailable until billing is configured', 'الخطط المدفوعة غير متاحة حتى إعداد نظام الدفع', 'Les forfaits payants seront disponibles après la configuration du paiement'],
   recurringSub: ['Schedules that issue documents automatically', 'جداول تصدر المستندات تلقائيًا', 'Des planifications qui émettent des documents automatiquement'],
   frequency: ['Frequency', 'التكرار', 'Fréquence'],
   weekly: ['Weekly', 'أسبوعي', 'Hebdomadaire'],
