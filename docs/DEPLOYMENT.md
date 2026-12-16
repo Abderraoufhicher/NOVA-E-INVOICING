@@ -7,11 +7,12 @@ Set these values through the deployment platform's secret manager (never commit 
 - `JWT_SECRET`: unique cryptographically random value of at least 32 characters
 - `JWT_EXPIRE_MINUTES`: 5–1440 (default 30 minutes)
 - `CORS_ORIGINS`: comma-separated exact browser origins; wildcard is rejected in production
+- `REDIS_URL`: private Redis endpoint used for shared, multi-instance authentication rate limits
 - `BASE_DOMAIN`: parent domain used for workspace subdomains
 - `VITE_API_BASE_URL`: public API origin baked into the frontend image at build time
 - PostgreSQL credentials and optional `SMTP_*` settings
 
-For local Docker Compose, copy the root `.env.example` to `.env`, replace all example secrets, and set the correct public API and frontend origins. Compose refuses to start when required secrets or URLs are missing. The database and API have health checks; the API waits for PostgreSQL readiness.
+For local Docker Compose, copy the root `.env.example` to `.env`, replace all example secrets, and set the correct public API and frontend origins. Compose refuses to start when required secrets or URLs are missing. PostgreSQL, Redis, and the API have health checks; the API waits for PostgreSQL and Redis readiness. Redis is internal to the Compose network and is not published to the host.
 
 ## Database migrations
 Migrations are deliberately not run automatically during application startup. Back up the database, then run `alembic upgrade head` from the backend container as a controlled release step. Verify the migration revision and application health before routing traffic.
