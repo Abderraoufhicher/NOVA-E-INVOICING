@@ -241,6 +241,8 @@ class Recurring(Base):
     doc_type = Column(String(30), default="invoice")
     interval = Column(String(30), default="monthly")
     next_date = Column(Date, default=date.today)
+    anchor_day = Column(Integer, nullable=False, default=1)
+    anchor_is_month_end = Column(Boolean, nullable=False, default=False)
     active = Column(Boolean, default=True)
     auto_issue = Column(Boolean, default=False)
     currency = Column(String(10), default="USD")
