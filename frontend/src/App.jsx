@@ -839,6 +839,7 @@ function PaymentModal({ doc, refund = false, onClose, onDone }) {
   };
   return (
     <Modal title={t(refund ? 'refundCreditNote' : 'recordPayment')} onClose={onClose}>
+      {refund && <div className="banner info">{t('refundManualOnly')}</div>}
       {error && <div className="banner err">⚠️<span>{error}</span></div>}
       <form onSubmit={submit}>
         <Field label={`${t('amount')} (${doc.currency || ''})`}><input type="number" min="0" step="any" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
