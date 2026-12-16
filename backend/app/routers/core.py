@@ -16,7 +16,7 @@ COMPANY_FIELDS = ["name", "legal_name", "slug", "logo_url", "brand_color", "webs
                   "city", "registration_number", "bank_details", "footer_text",
                   "country", "currency", "language", "tax_id", "address", "email",
                   "phone", "invoice_prefix", "default_tax_rate", "timezone"]
-PARTY_FIELDS = ["name", "email", "phone", "tax_id", "address", "language", "currency",
+PARTY_FIELDS = ["name", "email", "phone", "tax_id", "address", "city", "country", "language", "currency",
                 "payment_terms_days", "credit_limit", "notes"]
 CATALOG_FIELDS = ["name", "sku", "description", "unit", "price", "tax_rate",
                   "category", "active", "type"]
