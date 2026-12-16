@@ -68,10 +68,17 @@ class ComplianceAdapter:
 
     def validate(self, company, document):
         errors = []
-        if not company.tax_id:
-            errors.append("company tax_id is missing")
-        if document.customer_id and document.customer and not document.customer.tax_id:
-            errors.append("customer tax_id is missing")
+        purchase_document = bool(document.supplier_id and not document.customer_id)
+        if purchase_document:
+            if not document.supplier or not document.supplier.tax_id:
+                errors.append("supplier tax_id is missing")
+            if not company.tax_id:
+                errors.append("company tax_id is missing")
+        else:
+            if not company.tax_id:
+                errors.append("company tax_id is missing")
+            if document.customer_id and document.customer and not document.customer.tax_id:
+                errors.append("customer tax_id is missing")
         if not document.number:
             errors.append("document has no number (not issued)")
         return errors
