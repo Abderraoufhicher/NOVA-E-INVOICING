@@ -422,7 +422,11 @@ def report(report: str, request: Request, user: User = Depends(current_user),
             rows = [{"category": k[0], "currency": k[1], "amount": num(v["amount"]),
                      "tax_amount": num(v["tax"]), "total": num(v["amount"] + v["tax"]),
                      "count": v["count"]} for k, v in sorted(per_cat.items())]
-            totals = {"total": num(sum(D(r["total"]) for r in rows))}
+            totals_by_currency = defaultdict(lambda: D(0))
+            for row in rows:
+                totals_by_currency[row["currency"]] += D(row["total"])
+            totals = {currency: {"total": num(value)}
+                      for currency, value in totals_by_currency.items()}
     elif report in ("aging", "customer-balances"):
         docs = db.query(Document).filter(
             Document.company_id == cid,
@@ -467,8 +471,12 @@ def report(report: str, request: Request, user: User = Depends(current_user),
             rows = [{"customer_id": r["customer_id"], "customer": r["customer"],
                      "currency": r["currency"], "balance": r["total"],
                      "overdue": num(D(str(r["total"])) - D(str(r["current"])))} for r in rows]
-        totals = {"total": num(sum(D(str(r["total"] if report == "aging" else r["balance"]))
-                                    for r in rows))}
+        totals_by_currency = defaultdict(lambda: D(0))
+        for row in rows:
+            amount = row["total"] if report == "aging" else row["balance"]
+            totals_by_currency[row["currency"]] += D(str(amount))
+        totals = {currency: {"total": num(value)}
+                  for currency, value in totals_by_currency.items()}
     elif report == "collections":
         payments = db.query(Payment).filter_by(company_id=cid).all()
         per_cur = defaultdict(lambda: D(0))
