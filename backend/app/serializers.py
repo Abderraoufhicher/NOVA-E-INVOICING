@@ -90,7 +90,7 @@ def customer_out(db, c):
                          "overdue": num(value["overdue"])}
                    for cur, value in balances.items()}
     return {"id": c.id, "company_id": c.company_id, "name": c.name, "email": c.email,
-            "phone": c.phone, "tax_id": c.tax_id, "address": c.address,
+            "phone": c.phone, "tax_id": c.tax_id, "address": c.address, "city": c.city, "country": c.country,
             "language": c.language, "currency": currency,
             "payment_terms_days": c.payment_terms_days, "credit_limit": num(c.credit_limit),
             "notes": c.notes, "balance": num(selected["outstanding"]),
@@ -108,7 +108,7 @@ def supplier_out(db, s):
                          "overdue": num(value["overdue"])}
                    for cur, value in balances.items()}
     return {"id": s.id, "company_id": s.company_id, "name": s.name, "email": s.email,
-            "phone": s.phone, "tax_id": s.tax_id, "address": s.address,
+            "phone": s.phone, "tax_id": s.tax_id, "address": s.address, "city": s.city, "country": s.country,
             "language": s.language, "currency": currency,
             "payment_terms_days": s.payment_terms_days, "credit_limit": num(s.credit_limit),
             "notes": s.notes, "balance": num(selected["outstanding"]),
