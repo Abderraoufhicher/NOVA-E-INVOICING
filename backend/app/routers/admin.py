@@ -439,8 +439,15 @@ def report(report: str, request: Request, user: User = Depends(current_user),
         for purchase in db.query(Purchase).filter_by(company_id=cid).all():
             if in_range(purchase.date):
                 input_tax[purchase.currency] += D(purchase.tax_amount)
-        rows = [{"currency": k[0], "tax_rate": float(k[1]), "taxable": num(v["taxable"]),
-                 "output_tax": num(v["output_tax"])} for k, v in sorted(per.items())]
+        rows = [{
+            "direction": "output", "currency": key[0], "tax_rate": float(key[1]),
+            "taxable": num(value["taxable"]), "output_tax": num(value["output_tax"]),
+            "input_tax": 0,
+        } for key, value in sorted(per.items())]
+        rows.extend({
+            "direction": "input", "currency": currency, "tax_rate": None,
+            "taxable": None, "output_tax": 0, "input_tax": num(value),
+        } for currency, value in sorted(input_tax.items()))
         totals = {"output_tax": num(sum(v["output_tax"] for v in per.values())),
                   "input_tax": {currency: num(value) for currency, value in input_tax.items()},
                   "net_tax": num(sum(v["output_tax"] for v in per.values())
