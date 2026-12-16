@@ -57,7 +57,7 @@ async def invite(request: Request, user: User = Depends(require_roles("owner", "
     # Token returned to the inviting admin so they can share the link when
     # email is unconfigured (email_sent tells them which case applies).
     return {"ok": True, "invite_id": inv.id, "email": email, "role": role,
-            "invite_token": token, "email_sent": result["email_sent"]}
+            "invite_token": token if not result["email_sent"] else None, "email_sent": result["email_sent"]}
 
 
 @router.post("/api/team/accept", status_code=201)
