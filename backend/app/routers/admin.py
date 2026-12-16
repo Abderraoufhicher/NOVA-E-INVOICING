@@ -386,15 +386,17 @@ def report(report: str, request: Request, user: User = Depends(current_user),
             if not in_range(d.issue_date):
                 continue
             sign = -1 if d.doc_type == "credit_note" else 1
+            signed_paid = sign * D(d.paid_amount)
+            signed_balance = sign * (D(d.total) - D(d.paid_amount))
             rows.append({"number": d.number, "doc_type": d.doc_type,
                          "customer": d.customer.name if d.customer else "",
                          "issue_date": d.issue_date.isoformat(), "currency": d.currency,
                          "subtotal": num(sign * D(d.subtotal)), "tax": num(sign * D(d.tax_total)),
-                         "total": num(sign * D(d.total)), "paid": num(d.paid_amount),
-                         "balance_due": num(D(d.total) - D(d.paid_amount)), "status": d.status})
+                         "total": num(sign * D(d.total)), "paid": num(signed_paid),
+                         "balance_due": num(signed_balance), "status": d.status})
             t = per_cur[d.currency]
             t["subtotal"] += sign * D(d.subtotal); t["tax"] += sign * D(d.tax_total)
-            t["total"] += sign * D(d.total); t["paid"] += D(d.paid_amount)
+            t["total"] += sign * D(d.total); t["paid"] += signed_paid
         totals = {c: {k: num(v) for k, v in t.items()} for c, t in per_cur.items()}
     elif report in ("purchases", "expenses"):
         purchases = db.query(Purchase).filter_by(company_id=cid).all()
