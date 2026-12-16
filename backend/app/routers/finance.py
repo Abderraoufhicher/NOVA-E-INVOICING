@@ -518,6 +518,7 @@ def recurring_out(r):
     return {"id": r.id, "company_id": r.company_id, "customer_id": r.customer_id,
             "name": r.name, "doc_type": r.doc_type, "interval": r.interval,
             "next_date": r.next_date.isoformat() if r.next_date else None,
+            "anchor_day": r.anchor_day, "anchor_is_month_end": bool(r.anchor_is_month_end),
             "active": bool(r.active), "auto_issue": bool(r.auto_issue),
             "currency": r.currency, "language": r.language, "lines": r.lines or [],
             "discount_percent": float(D(r.discount_percent)), "shipping": float(D(r.shipping)),
@@ -544,6 +545,9 @@ async def create_recurring(request: Request, user: User = Depends(require_write)
                  date_fields=("next_date",))
     if not r.next_date:
         r.next_date = date.today()
+    import calendar
+    r.anchor_day = r.next_date.day
+    r.anchor_is_month_end = r.next_date.day == calendar.monthrange(r.next_date.year, r.next_date.month)[1]
     db.add(r); db.flush()
     audit(db, user.company_id, user.id, "recurring.create", "recurring", r.id)
     db.commit(); db.refresh(r)
@@ -571,6 +575,10 @@ async def patch_recurring(rid: int, request: Request, user: User = Depends(requi
         body["customer_id"] = candidate["customer_id"]
     apply_fields(r, body, RECURRING_FIELDS, decimal_fields=("discount_percent", "shipping"),
                  date_fields=("next_date",))
+    if "next_date" in body and r.next_date:
+        import calendar
+        r.anchor_day = r.next_date.day
+        r.anchor_is_month_end = r.next_date.day == calendar.monthrange(r.next_date.year, r.next_date.month)[1]
     db.commit(); db.refresh(r)
     return recurring_out(r)
 
@@ -610,7 +618,7 @@ def generate_recurring_document(db, user, r, today=None):
     r.last_document_id = doc.id
     r.last_run_date = today
     r.last_generated_for = scheduled_for
-    r.next_date = add_interval(scheduled_for, r.interval)
+    r.next_date = add_interval(scheduled_for, r.interval, r.anchor_day, r.anchor_is_month_end)
     audit(db, user.company_id, user.id, "recurring.run", "recurring", r.id, f"doc {doc.id}")
     return doc, True
 
