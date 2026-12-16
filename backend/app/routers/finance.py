@@ -313,7 +313,8 @@ async def put_reminder_settings(request: Request, user: User = Depends(require_w
         s.channel = body["channel"]
     if "max_reminders" in body:
         raw_limit = body["max_reminders"]
-        if isinstance(raw_limit, bool):
+        if isinstance(raw_limit, bool) or (
+                isinstance(raw_limit, float) and not raw_limit.is_integer()):
             raise HTTPException(422, "max_reminders must be an integer between 0 and 20")
         try:
             max_reminders = int(raw_limit)
