@@ -304,10 +304,19 @@ def test_supplier_invoice_ubl_party_orientation_and_payment_boundary(client, own
         "document_id": invoice.json()["id"], "amount": 1}).status_code == 409
     customer = make_customer(client, h, name="Output tax customer")
     make_invoice(client, h, customer["id"])
+    euro_supplier_invoice = client.post("/api/documents", headers=h, json={
+        "doc_type": "invoice", "supplier_id": supplier["id"], "currency": "EUR",
+        "lines": [{"description": "Imported goods", "quantity": 1, "unit_price": 100, "tax_rate": 10}]})
+    assert euro_supplier_invoice.status_code == 201
+    assert client.post(f"/api/documents/{euro_supplier_invoice.json()['id']}/issue",
+                       headers=h).status_code == 200
     tax_report = client.get("/api/reports/tax", headers=h).json()
     assert tax_report["totals"]["USD"]["output_tax"] == 10
     assert tax_report["totals"]["USD"]["input_tax"] == 5
     assert tax_report["totals"]["USD"]["net_tax"] == 5
+    assert tax_report["totals"]["EUR"]["output_tax"] == 0
+    assert tax_report["totals"]["EUR"]["input_tax"] == 10
+    assert tax_report["totals"]["EUR"]["net_tax"] == -10
 
 
 def test_credit_and_debit_notes_adjust_receivables_and_aging_reports(client, owner):
