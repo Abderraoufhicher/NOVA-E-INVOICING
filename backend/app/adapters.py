@@ -66,7 +66,7 @@ class ComplianceAdapter:
     name = "generic_ubl"
     submits_to_government = False
 
-    def validate(self, company, document):
+    def validate(self, company, document, tax_settings=None):
         errors = []
         purchase_document = bool(document.supplier_id and not document.customer_id)
         if purchase_document:
@@ -81,4 +81,29 @@ class ComplianceAdapter:
                 errors.append("customer tax_id is missing")
         if not document.number:
             errors.append("document has no number (not issued)")
+
+        if tax_settings and tax_settings.required_fields:
+            customer = company if purchase_document else document.customer
+            supplier = document.supplier if purchase_document else company
+            values = {
+                "company_name": company.name,
+                "company_tax_id": company.tax_id,
+                "company_address": company.address,
+                "company_email": company.email,
+                "customer_name": getattr(customer, "name", None),
+                "customer_tax_id": getattr(customer, "tax_id", None),
+                "customer_address": getattr(customer, "address", None),
+                "supplier_name": getattr(supplier, "name", None),
+                "supplier_tax_id": getattr(supplier, "tax_id", None),
+                "supplier_address": getattr(supplier, "address", None),
+                "document_number": document.number,
+                "issue_date": document.issue_date,
+                "due_date": document.due_date,
+                "currency": document.currency,
+            }
+            for field in tax_settings.required_fields:
+                if field in values and not values[field]:
+                    message = f"required field is missing: {field}"
+                    if message not in errors:
+                        errors.append(message)
         return errors
