@@ -127,12 +127,20 @@ def build_document(db, user, body, source=None):
         raise HTTPException(422, "language must be en, ar, or fr")
     body["currency"], body["language"] = currency, language
     source_document_id = source.id if source else body.get("source_document_id")
+    source_document = None
     if source_document_id:
         try:
             source_document_id = int(source_document_id)
         except (TypeError, ValueError):
             raise HTTPException(422, "source_document_id must be an integer")
-        get_tenant(db, Document, source_document_id, user.company_id)
+        source_document = get_tenant(db, Document, source_document_id, user.company_id)
+    if doc_type in ("credit_note", "debit_note"):
+        if not source_document:
+            raise HTTPException(422, f"{doc_type} requires a source invoice")
+        if source_document.doc_type != "invoice":
+            raise HTTPException(422, f"{doc_type} must reference an invoice")
+        if source_document.status in ("draft", "cancelled"):
+            raise HTTPException(409, "A draft or cancelled invoice cannot be adjusted")
     doc = Document(company_id=user.company_id, doc_type=doc_type, status="draft",
                    currency=currency,
                    language=language,
@@ -155,6 +163,21 @@ def issue_document(db, user, doc):
         return doc  # idempotent
     if not doc.lines:
         raise HTTPException(422, "Cannot issue a document with no lines")
+    if doc.doc_type == "credit_note":
+        source = db.query(Document).filter_by(
+            id=doc.source_document_id, company_id=doc.company_id).with_for_update().first()
+        if not source or source.doc_type != "invoice" or source.status in ("draft", "cancelled"):
+            raise HTTPException(409, "Credit note source invoice is no longer eligible")
+        issued_credits = db.query(Document).filter(
+            Document.company_id == doc.company_id,
+            Document.source_document_id == source.id,
+            Document.doc_type == "credit_note",
+            Document.status.notin_(("draft", "cancelled")),
+            Document.id != doc.id,
+        ).all()
+        credited_total = sum((D(item.total) for item in issued_credits), D(0))
+        if credited_total + D(doc.total) > D(source.total):
+            raise HTTPException(422, "Credit notes cannot exceed the source invoice total")
     company = db.get(Company, doc.company_id)
     if not doc.number:
         doc.number = assign_number(db, company, doc)
