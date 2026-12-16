@@ -5,7 +5,7 @@ from .config import JWT_SECRET, JWT_EXPIRE_MINUTES
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 200_000)
-    return f"pbkdf2_sha256$200000$${base64.b64encode(salt).decode()}$${base64.b64encode(dk).decode()}"
+    return "pbkdf2_sha256$200000$" + base64.b64encode(salt).decode() + "$" + base64.b64encode(dk).decode()
 
 
 def verify_password(password: str, stored: str) -> bool:
