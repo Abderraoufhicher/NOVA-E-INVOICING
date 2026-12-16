@@ -183,12 +183,17 @@ def analytics(request: Request, user: User = Depends(current_user), db: Session 
     params = request.query_params
     date_from = parse_date(params.get("from") or params.get("date_from"))
     date_to = parse_date(params.get("to") or params.get("date_to"))
-    docs = db.query(Document).filter(Document.company_id == user.company_id,
-                                     Document.doc_type.in_(["invoice", "debit_note"]),
-                                     Document.status.in_(ISSUED)).all()
-    credits = db.query(Document).filter(Document.company_id == user.company_id,
-                                        Document.doc_type == "credit_note",
-                                        Document.status.in_(ISSUED)).all()
+    docs = db.query(Document).filter(
+        Document.company_id == user.company_id,
+        Document.doc_type.in_(["invoice", "debit_note"]),
+        Document.customer_id.isnot(None), Document.supplier_id.is_(None),
+        Document.status.in_(ISSUED),
+    ).all()
+    credits = db.query(Document).filter(
+        Document.company_id == user.company_id, Document.doc_type == "credit_note",
+        Document.customer_id.isnot(None), Document.supplier_id.is_(None),
+        Document.status.in_(ISSUED),
+    ).all()
     payments = db.query(Payment).filter_by(company_id=user.company_id, status="completed").all()
 
     def in_range(d):
@@ -286,9 +291,12 @@ def report(report: str, request: Request, user: User = Depends(current_user),
         return d and (not date_from or d >= date_from) and (not date_to or d <= date_to)
 
     if report == "sales":
-        docs = db.query(Document).filter(Document.company_id == cid,
-                                         Document.doc_type.in_(["invoice", "debit_note", "credit_note"]),
-                                         Document.status.in_(ISSUED)).all()
+        docs = db.query(Document).filter(
+            Document.company_id == cid,
+            Document.doc_type.in_(["invoice", "debit_note", "credit_note"]),
+            Document.customer_id.isnot(None), Document.supplier_id.is_(None),
+            Document.status.in_(ISSUED),
+        ).all()
         per_cur = defaultdict(lambda: {"subtotal": D(0), "tax": D(0), "total": D(0), "paid": D(0)})
         for d in docs:
             if not in_range(d.issue_date):
@@ -335,6 +343,7 @@ def report(report: str, request: Request, user: User = Depends(current_user),
         docs = db.query(Document).filter(
             Document.company_id == cid,
             Document.doc_type.in_(["invoice", "debit_note", "credit_note"]),
+            Document.customer_id.isnot(None), Document.supplier_id.is_(None),
             Document.status.in_(ISSUED),
         ).all()
         today = date.today()
