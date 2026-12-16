@@ -29,13 +29,25 @@ def test_register_login_me_and_slug(client):
     assert client.get("/api/auth/me").status_code == 401
 
 
-def test_password_reset_flow(client, db):
+def test_password_reset_flow(client, db, monkeypatch):
+    from app import services
     from app.models import EmailLog
+
+    captured = {}
+
+    class CaptureEmailAdapter:
+        def send(self, recipient, subject, body):
+            captured["body"] = body
+            return {"email_sent": False, "error": "test adapter"}
+
+    monkeypatch.setattr(services, "get_email_adapter", lambda: CaptureEmailAdapter())
     o = register(client)
     r = client.post("/api/auth/forgot-password", json={"email": o["email"]})
-    assert r.status_code == 200 and r.json()["email_sent"] is False  # SMTP unconfigured, honest
+    assert r.status_code == 200 and r.json()["email_sent"] is False
+    token = captured["body"].split(": ")[-1].strip()
     log = db.query(EmailLog).filter_by(kind="password_reset").first()
-    token = log.body.split(": ")[-1].strip()
+    assert token not in log.body and "REDACTED" in log.body
+
     assert client.post("/api/auth/reset-password",
                        json={"token": token, "password": "newpassword1"}).status_code == 200
     # token single-use
