@@ -1048,7 +1048,7 @@ function Purchases() {
           <>
             <button className="btn soft sm" disabled={Number(record.balance_due) <= 0}
               onClick={() => setPaying({ record, reload })}>{t('pay')}</button>
-            <button className="btn ghost sm" onClick={() => setHistory(record)}>{t('paymentHistory')}</button>
+            <button className="btn ghost sm" onClick={() => setHistory({ record, reload })}>{t('paymentHistory')}</button>
           </>
         )} />
       {paying && <AmountModal title={t('payNow')} initial={paying.record.balance_due ?? paying.record.total}
@@ -1057,7 +1057,7 @@ function Purchases() {
           await api.post(`/api/purchases/${paying.record.id}/pay`, payment);
           notify(t('actionDone')); paying.reload(); setPaying(null);
         }} />}
-      {history && <PurchasePaymentsHistory record={history} onClose={() => setHistory(null)} />}
+      {history && <PurchasePaymentsHistory record={history.record} onChanged={history.reload} onClose={() => setHistory(null)} />}
     </>
   );
 }
@@ -1096,7 +1096,7 @@ function AmountModal({ title, initial, onClose, onSubmit }) {
   );
 }
 
-function PurchasePaymentsHistory({ record, onClose }) {
+function PurchasePaymentsHistory({ record, onClose, onChanged }) {
   const { t, locale, notify } = useApp();
   const { data, loading, error, reload } = useFetch(`/api/purchases/${record.id}/payments`);
   const payments = asArray(data);
@@ -1104,7 +1104,7 @@ function PurchasePaymentsHistory({ record, onClose }) {
     if (!window.confirm(t('confirmAction'))) return;
     try {
       await api.post(`/api/purchases/${record.id}/payments/${payment.id}/refund`, {});
-      notify(t('actionDone')); reload();
+      notify(t('actionDone')); reload(); onChanged?.();
     } catch (err) {
       notify(err.network ? t('backendDown') : err.message, true);
     }
