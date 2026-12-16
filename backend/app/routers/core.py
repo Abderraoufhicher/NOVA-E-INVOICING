@@ -1,4 +1,6 @@
 """Company, customers, suppliers, catalog CRUD."""
+from decimal import Decimal, InvalidOperation
+import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from ..db import get_db
@@ -36,6 +38,42 @@ def branding(user: User = Depends(current_user), db: Session = Depends(get_db)):
 async def patch_company(request: Request, user: User = Depends(require_roles("owner", "admin")),
                         db: Session = Depends(get_db)):
     body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Company profile must be an object")
+    unknown = set(body) - set(COMPANY_FIELDS)
+    if unknown:
+        raise HTTPException(422, f"Unsupported company fields: {', '.join(sorted(unknown))}")
+    limits = {
+        "name": 255, "legal_name": 255, "slug": 100, "logo_url": 1000,
+        "brand_color": 20, "website": 500, "city": 120, "registration_number": 100,
+        "bank_details": 5000, "footer_text": 2000, "country": 100, "currency": 10,
+        "language": 10, "tax_id": 100, "address": 2000, "email": 255,
+        "phone": 50, "invoice_prefix": 20, "timezone": 100,
+    }
+    for field, limit in limits.items():
+        if field in body and body[field] is not None:
+            if not isinstance(body[field], str) or len(body[field]) > limit:
+                raise HTTPException(422, f"{field} must be a string of at most {limit} characters")
+            body[field] = body[field].strip()
+    if "name" in body and not body["name"]:
+        raise HTTPException(422, "Company name cannot be empty")
+    if body.get("email") and not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", body["email"]):
+        raise HTTPException(422, "Company email is invalid")
+    if body.get("website") and not re.match(r"^https?://[^\\s/$.?#].[^\\s]*$", body["website"], re.I):
+        raise HTTPException(422, "Website must be a valid http or https URL")
+    if body.get("brand_color") and not re.fullmatch(r"#[0-9a-fA-F]{6}", body["brand_color"]):
+        raise HTTPException(422, "brand_color must be a six-digit hexadecimal color")
+    if body.get("currency") and not re.fullmatch(r"[A-Za-z]{3}", body["currency"]):
+        raise HTTPException(422, "currency must be a three-letter code")
+    if body.get("language") and body["language"] not in {"ar", "en", "fr"}:
+        raise HTTPException(422, "language must be ar, en, or fr")
+    if "default_tax_rate" in body and body["default_tax_rate"] is not None:
+        try:
+            tax_rate = Decimal(str(body["default_tax_rate"]))
+        except (InvalidOperation, ValueError, TypeError):
+            raise HTTPException(422, "default_tax_rate must be a valid number")
+        if not tax_rate.is_finite() or tax_rate < 0 or tax_rate > 100:
+            raise HTTPException(422, "default_tax_rate must be between 0 and 100")
     company = db.get(Company, user.company_id)
     if body.get("slug") and body["slug"] != company.slug:
         validate_slug(body["slug"])
