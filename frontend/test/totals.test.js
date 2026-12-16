@@ -34,7 +34,36 @@ test('fractional quantity and rounding half-up', () => {
 });
 
 test('empty and invalid lines are safe', () => {
-  assert.deepEqual(computeTotals([]), { lines: [], subtotal: 0, tax_total: 0, total: 0 });
+  assert.deepEqual(computeTotals([]), {
+    lines: [], subtotal: 0, discount_total: 0, tax_total: 0, shipping: 0, total: 0,
+  });
   const r = computeTotals([{ quantity: '', unit_price: 'x' }]);
   assert.equal(r.total, 0);
+});
+
+test('tax inclusive, reverse charge, document discount and shipping match backend totals', () => {
+  const inclusive = computeTotals(
+    [{ quantity: 1, unit_price: 110, tax_rate: 10 }],
+    { taxInclusive: true },
+  );
+  assert.equal(inclusive.subtotal, 100);
+  assert.equal(inclusive.tax_total, 10);
+  assert.equal(inclusive.total, 110);
+
+  const reverse = computeTotals(
+    [{ quantity: 1, unit_price: 100, tax_rate: 10 }],
+    { reverseCharge: true },
+  );
+  assert.equal(reverse.tax_total, 0);
+  assert.equal(reverse.total, 100);
+
+  const discounted = computeTotals(
+    [{ quantity: 1, unit_price: 100, tax_rate: 10 }],
+    { discountPercent: 10, shipping: 5 },
+  );
+  assert.equal(discounted.subtotal, 100);
+  assert.equal(discounted.discount_total, 10);
+  assert.equal(discounted.tax_total, 9);
+  assert.equal(discounted.shipping, 5);
+  assert.equal(discounted.total, 104);
 });
