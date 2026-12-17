@@ -1238,3 +1238,42 @@ def test_concurrent_recurring_manual_runs_create_one_invoice_on_postgresql(clien
     documents = client.get("/api/documents", headers=headers).json()
     generated = [doc for doc in documents if doc.get("recurring_id") == recurring_id]
     assert len(generated) == 1
+
+def test_concurrent_purchase_payment_refund_is_idempotent_on_postgresql(client, owner):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    import pytest
+    from fastapi.testclient import TestClient
+    from app.db import engine
+    from app.main import app
+
+    if engine.dialect.name != "postgresql":
+        pytest.skip("Row-lock concurrency is validated on PostgreSQL")
+
+    headers = owner["headers"]
+    purchase = client.post("/api/purchases", headers=headers, json={
+        "amount": 100, "tax_amount": 0, "category": "services"})
+    assert purchase.status_code == 201, purchase.text
+    purchase_id = purchase.json()["id"]
+    paid = client.post(f"/api/purchases/{purchase_id}/pay", headers=headers,
+                       json={"amount": 40})
+    assert paid.status_code == 200, paid.text
+    payment_id = paid.json()["payment"]["id"]
+    barrier = Barrier(2)
+
+    def refund(_):
+        with TestClient(app) as concurrent_client:
+            barrier.wait(timeout=10)
+            return concurrent_client.post(
+                f"/api/purchases/{purchase_id}/payments/{payment_id}/refund",
+                headers=headers, json={})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(refund, range(2)))
+
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    final_purchase = client.get(f"/api/purchases/{purchase_id}", headers=headers).json()
+    assert final_purchase["paid_amount"] == 0
+    history = client.get(f"/api/purchases/{purchase_id}/payments", headers=headers).json()
+    assert len(history) == 1 and history[0]["status"] == "refunded"
