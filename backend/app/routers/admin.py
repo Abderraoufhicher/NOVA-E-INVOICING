@@ -642,6 +642,7 @@ def public_invoice(token: str, db: Session = Depends(get_db)):
     # Public invoice links expose presentation fields only, never internal notes or IDs.
     out = {
         "doc_type": doc.doc_type, "number": doc.number,
+        "customer_name": doc.customer.name if doc.customer else None,
         "issue_date": doc.issue_date.isoformat() if doc.issue_date else None,
         "due_date": doc.due_date.isoformat() if doc.due_date else None,
         "currency": doc.currency, "language": doc.language,
