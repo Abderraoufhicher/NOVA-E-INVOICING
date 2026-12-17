@@ -119,9 +119,10 @@ function Landing() {
   const { t, locale } = useApp();
   const feats = [['🧾', 'f1t', 'f1d'], ['🛡️', 'f2t', 'f2d'], ['💳', 'f3t', 'f3d'], ['⏰', 'f4t', 'f4d'], ['🔁', 'f5t', 'f5d'], ['📊', 'f6t', 'f6d']];
   const plans = [
-    { name: 'planFree', desc: 'planFreeDesc', price: 'priceFree', hot: false, items: ['pfDocs', 'pfReminders', 'pfReports'] },
-    { name: 'planPro', desc: 'planProDesc', price: 'pricePro', hot: true, items: ['pfUnlimited', 'pfReminders', 'pfRecurring', 'pfTeam'] },
-    { name: 'planBusiness', desc: 'planBusinessDesc', price: 'priceBusiness', hot: false, items: ['pfUnlimited', 'pfTeam', 'pfReports', 'pfSupport'] },
+    { name: 'planFree', desc: 'planFreeDesc', price: 'priceFree', hot: false, items: ['pfFreeLimits'] },
+    { name: 'planStarter', desc: 'planStarterDesc', price: 'priceStarter', hot: false, items: ['pfStarterLimits'] },
+    { name: 'planPro', desc: 'planProDesc', price: 'pricePro', hot: true, items: ['pfProLimits'] },
+    { name: 'planBusiness', desc: 'planBusinessDesc', price: 'priceBusiness', hot: false, items: ['pfBusinessLimits'] },
   ];
   const faqs = [1, 2, 3, 4, 5];
   return (
@@ -197,6 +198,7 @@ function Landing() {
               </div>
             ))}
           </div>
+          <p className="small muted" style={{ textAlign: 'center', marginBlockStart: 18 }}>{t('billingNote')}</p>
         </section>
       </div>
 
