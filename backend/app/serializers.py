@@ -1,7 +1,7 @@
 from datetime import date
 from .config import PLATFORM_ADMIN_EMAILS
 from .models import Company, Document, Purchase
-from .services import D, effective_status, num
+from .services import D, effective_status, num, company_today
 
 
 def company_out(c):
@@ -28,6 +28,8 @@ def user_out(u):
 
 def _balances_by_currency(db, company_id, customer_id=None, supplier_id=None):
     balances = {}
+    company = db.get(Company, company_id)
+    today = company_today(company)
 
     def bucket(currency):
         return balances.setdefault(currency or "USD", {"outstanding": D(0), "overdue": D(0), "credits": D(0)})
@@ -49,7 +51,7 @@ def _balances_by_currency(db, company_id, customer_id=None, supplier_id=None):
                 current["credits"] += amount
             else:
                 current["outstanding"] += amount
-                if amount > 0 and document.due_date and document.due_date < date.today():
+                if amount > 0 and document.due_date and document.due_date < today:
                     current["overdue"] += amount
     elif supplier_id:
         purchases = db.query(Purchase).filter_by(
@@ -58,7 +60,7 @@ def _balances_by_currency(db, company_id, customer_id=None, supplier_id=None):
             current = bucket(purchase.currency)
             amount = D(purchase.amount) + D(purchase.tax_amount) - D(purchase.paid_amount)
             current["outstanding"] += amount
-            if amount > 0 and purchase.due_date and purchase.due_date < date.today():
+            if amount > 0 and purchase.due_date and purchase.due_date < today:
                 current["overdue"] += amount
         documents = db.query(Document).filter(
             Document.company_id == company_id,
@@ -74,7 +76,7 @@ def _balances_by_currency(db, company_id, customer_id=None, supplier_id=None):
                 current["credits"] += amount
             else:
                 current["outstanding"] += amount
-                if amount > 0 and document.due_date and document.due_date < date.today():
+                if amount > 0 and document.due_date and document.due_date < today:
                     current["overdue"] += amount
     for current in balances.values():
         current["overdue"] = max(D(0), current["overdue"] - current["credits"])
