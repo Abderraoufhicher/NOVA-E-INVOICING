@@ -1,6 +1,7 @@
 """Company, customers, suppliers, catalog CRUD."""
 from decimal import Decimal, InvalidOperation
 import re
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from ..db import get_db
@@ -55,6 +56,12 @@ async def patch_company(request: Request, user: User = Depends(require_roles("ow
             if not isinstance(body[field], str) or len(body[field]) > limit:
                 raise HTTPException(422, f"{field} must be a string of at most {limit} characters")
             body[field] = body[field].strip()
+    if "timezone" in body:
+        try:
+            ZoneInfo(body["timezone"])
+        except (ZoneInfoNotFoundError, ValueError, TypeError):
+            raise HTTPException(422, "timezone must be a valid IANA timezone")
+
     for field in ("name", "slug", "brand_color", "currency", "language", "invoice_prefix"):
         if field in body and not body[field]:
             raise HTTPException(422, f"{field} cannot be empty")
