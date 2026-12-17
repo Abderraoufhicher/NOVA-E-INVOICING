@@ -37,6 +37,8 @@ docker compose exec -T db sh -ec '
 [[ -s "$tmp" ]] || { echo "Dump is empty; refusing to keep it" >&2; exit 1; }
 docker compose exec -T db pg_restore --list < "$tmp" >/dev/null
 chmod 600 "$tmp"
-mv -- "$tmp" "$output"
+# Create the final name atomically without replacing a concurrently-created file.
+ln -- "$tmp" "$output"
+rm -- "$tmp"
 trap - EXIT
 printf 'Backup created and archive-validated: %s\n' "$output"
