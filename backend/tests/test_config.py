@@ -62,3 +62,15 @@ def test_company_calendar_date_respects_each_tenant_timezone():
     assert company_today(SimpleNamespace(timezone="Asia/Dubai"), instant) == date(2026, 12, 17)
     assert company_today(SimpleNamespace(timezone="America/Los_Angeles"), instant) == date(2026, 12, 16)
     assert company_today(SimpleNamespace(timezone="invalid/timezone"), instant) == date(2026, 12, 17)
+
+
+def test_company_month_start_is_converted_from_local_timezone_to_utc():
+    from datetime import date
+    from types import SimpleNamespace
+    from app.services import company_month_start_utc
+
+    local_month = date(2026, 12, 1)
+    dubai_start = company_month_start_utc(SimpleNamespace(timezone="Asia/Dubai"), local_month)
+    la_start = company_month_start_utc(SimpleNamespace(timezone="America/Los_Angeles"), local_month)
+    assert dubai_start.isoformat() == "2026-11-30T20:00:00"
+    assert la_start.isoformat() == "2026-12-01T08:00:00"
