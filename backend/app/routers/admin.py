@@ -639,8 +639,24 @@ def public_doc(db, token):
 def public_invoice(token: str, db: Session = Depends(get_db)):
     doc = public_doc(db, token)
     company = db.get(Company, doc.company_id)
-    out = document_out(doc)
-    out.pop("public_token", None)
+    # Public invoice links expose presentation fields only, never internal notes or IDs.
+    out = {
+        "doc_type": doc.doc_type, "number": doc.number,
+        "issue_date": doc.issue_date.isoformat() if doc.issue_date else None,
+        "due_date": doc.due_date.isoformat() if doc.due_date else None,
+        "currency": doc.currency, "language": doc.language,
+        "status": effective_status(doc),
+        "discount_percent": num(doc.discount_percent), "shipping": num(doc.shipping),
+        "subtotal": num(doc.subtotal), "tax_total": num(doc.tax_total),
+        "total": num(doc.total), "paid_amount": num(doc.paid_amount),
+        "balance_due": num(D(doc.total) - D(doc.paid_amount)),
+        "issued_at": doc.issued_at.isoformat() if doc.issued_at else None,
+        "lines": [{
+            "description": line.description, "quantity": float(D(line.quantity)),
+            "unit_price": num(line.unit_price), "tax_rate": num(line.tax_rate),
+            "discount_percent": num(line.discount_percent), "line_total": num(line.line_total),
+        } for line in doc.lines],
+    }
     return {"document": out, "company": {"name": company.name, "logo_url": company.logo_url,
                                          "brand_color": company.brand_color,
                                          "tax_id": company.tax_id, "email": company.email,
