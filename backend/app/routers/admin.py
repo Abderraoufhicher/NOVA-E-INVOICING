@@ -648,6 +648,7 @@ def public_invoice(token: str, db: Session = Depends(get_db)):
         "currency": doc.currency, "language": doc.language,
         "status": effective_status(doc),
         "discount_percent": num(doc.discount_percent), "shipping": num(doc.shipping),
+        "notes": doc.notes,
         "subtotal": num(doc.subtotal), "tax_total": num(doc.tax_total),
         "total": num(doc.total), "paid_amount": num(doc.paid_amount),
         "balance_due": num(D(doc.total) - D(doc.paid_amount)),
