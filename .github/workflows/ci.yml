@@ -68,9 +68,9 @@ jobs:
       - name: Validate PostgreSQL backup and restore scripts
         run: |
           bash -n scripts/backup-postgres.sh scripts/restore-postgres.sh
-          scripts/backup-postgres.sh --help >/dev/null
-          scripts/restore-postgres.sh --help >/dev/null
-          if scripts/restore-postgres.sh >/tmp/nova-restore-usage.out 2>&1; then
+          bash scripts/backup-postgres.sh --help >/dev/null
+          bash scripts/restore-postgres.sh --help >/dev/null
+          if bash scripts/restore-postgres.sh >/tmp/nova-restore-usage.out 2>&1; then
             echo "Restore script unexpectedly accepted missing confirmation" >&2
             exit 1
           fi
