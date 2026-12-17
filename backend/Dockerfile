@@ -3,7 +3,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.txt .
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fonts-noto-core fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends fonts-noto-core fonts-dejavu-core tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir -r requirements.txt \
     && addgroup --system app \
