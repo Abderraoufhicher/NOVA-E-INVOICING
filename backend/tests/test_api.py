@@ -1102,3 +1102,98 @@ def test_password_reset_endpoint_applies_ip_rate_limit(client, monkeypatch):
                            json={"token": "invalid-token", "password": "newpassword1"})
     assert response.status_code == 400
     assert calls == [("reset-password:testclient", 10, 60)]
+
+def test_concurrent_refund_of_same_payment_is_idempotent_on_postgresql(client, owner):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    import pytest
+    from fastapi.testclient import TestClient
+    from app.db import engine
+    from app.main import app
+
+    if engine.dialect.name != "postgresql":
+        pytest.skip("Row-lock concurrency is validated on PostgreSQL")
+
+    headers = owner["headers"]
+    customer = make_customer(client, headers)
+    invoice = make_invoice(client, headers, customer["id"],
+                           lines=[{"description": "Service", "quantity": 1,
+                                   "unit_price": 100, "tax_rate": 0}])
+    payment = client.post("/api/payments", headers=headers,
+                          json={"document_id": invoice["id"], "amount": 40}).json()
+    barrier = Barrier(2)
+
+    def refund(_):
+        with TestClient(app) as concurrent_client:
+            barrier.wait(timeout=10)
+            return concurrent_client.post(
+                f"/api/payments/{payment['id']}/refund", headers=headers)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(refund, range(2)))
+
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    final_invoice = client.get(f"/api/documents/{invoice['id']}", headers=headers).json()
+    assert final_invoice["paid_amount"] == 0
+    history = client.get("/api/payments", headers=headers,
+                         params={"document_id": invoice["id"]}).json()
+    assert len(history) == 1 and history[0]["status"] == "refunded"
+
+
+def test_concurrent_credit_note_refunds_cannot_exceed_source_payments_on_postgresql(client, owner):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    import pytest
+    from fastapi.testclient import TestClient
+    from app.db import engine
+    from app.main import app
+
+    if engine.dialect.name != "postgresql":
+        pytest.skip("Row-lock concurrency is validated on PostgreSQL")
+
+    headers = owner["headers"]
+    customer = make_customer(client, headers)
+    invoice = make_invoice(client, headers, customer["id"],
+                           lines=[{"description": "Service", "quantity": 1,
+                                   "unit_price": 100, "tax_rate": 0}])
+    payment = client.post("/api/payments", headers=headers,
+                          json={"document_id": invoice["id"], "amount": 50})
+    assert payment.status_code == 201
+
+    credit_ids = []
+    for description in ("Credit A", "Credit B"):
+        created = client.post("/api/documents", headers=headers, json={
+            "doc_type": "credit_note", "source_document_id": invoice["id"],
+            "customer_id": customer["id"],
+            "lines": [{"description": description, "quantity": 1,
+                       "unit_price": 30, "tax_rate": 0}],
+        })
+        assert created.status_code == 201, created.text
+        credit_id = created.json()["id"]
+        issued = client.post(f"/api/documents/{credit_id}/issue", headers=headers)
+        assert issued.status_code == 200, issued.text
+        credit_ids.append(credit_id)
+
+    barrier = Barrier(2)
+    def refund(credit_id):
+        with TestClient(app) as concurrent_client:
+            barrier.wait(timeout=10)
+            return concurrent_client.post(
+                f"/api/credit-notes/{credit_id}/refund", headers=headers,
+                json={"amount": 30})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(refund, credit_ids))
+
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    refunded_amount = 0
+    for credit_id in credit_ids:
+        rows = client.get("/api/payments", headers=headers,
+                          params={"document_id": credit_id}).json()
+        refunded_amount += sum(float(row["amount"]) for row in rows
+                               if row["status"] == "refunded")
+    assert refunded_amount == 30
+    source = client.get(f"/api/documents/{invoice['id']}", headers=headers).json()
+    assert source["paid_amount"] == 50
