@@ -87,7 +87,7 @@ tbody tr{transition:background .12s} tbody tr:hover{background:#f8faff}
 .feat:hover{transform:translateY(-4px);box-shadow:var(--shadow)}
 .feat .ic{width:52px;height:52px;border-radius:16px;background:rgba(91,91,214,.1);display:grid;place-items:center;font-size:25px;margin-block-end:16px}
 .feat h3{margin:0 0 8px;font-size:18px}.feat p{margin:0;color:var(--muted);line-height:1.7}
-.price-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:stretch}
+.price-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;align-items:stretch}
 .plan-card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);border-radius:22px;padding:30px;display:flex;flex-direction:column}
 .plan-card.hot{background:#fff;color:var(--ink);box-shadow:0 34px 70px -28px rgba(0,0,0,.6);position:relative}
 .plan-card .price{font-size:46px;font-weight:900;margin-block:14px 4px}
