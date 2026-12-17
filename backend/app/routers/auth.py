@@ -137,12 +137,13 @@ async def forgot(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/api/auth/reset-password")
 async def reset(request: Request, db: Session = Depends(get_db)):
+    rate_limit(f"reset-password:{request.client.host}", limit=10, window=60)
     body = await request.json()
     password = str(body.get("password", ""))
     if len(password) < 8:
         raise HTTPException(422, "Password must be at least 8 characters")
     row = db.query(PasswordResetToken).filter_by(token_hash=hash_token(str(body.get("token", "")))).first()
-    if not row or row.used or row.expires_at < datetime.now(timezone.utc).replace(tzinfo=None):
+    if not row or row.used or row.expires_at <= datetime.now(timezone.utc).replace(tzinfo=None):
         raise HTTPException(400, "Invalid or expired reset token")
     user = db.get(User, row.user_id)
     user.password_hash = hash_password(password)
