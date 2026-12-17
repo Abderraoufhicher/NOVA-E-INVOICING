@@ -149,7 +149,7 @@ async def pay_purchase(pid: int, request: Request, user: User = Depends(sales_wr
     payment = PurchasePayment(
         company_id=user.company_id, purchase_id=p.id, amount=money(amount),
         method=method,
-        date=parse_date(body.get("date"), date.today()),
+        date=parse_date(body.get("date"), company_today(db.get(Company, user.company_id))),
         reference=str(body.get("reference") or "")[:255],
         notes=str(body.get("notes") or ""),
     )
@@ -248,7 +248,7 @@ async def refund_credit_note(doc_id: int, request: Request,
         raise HTTPException(422, "reference must be 255 characters or fewer")
     payment = Payment(
         company_id=user.company_id, document_id=doc.id, amount=money(amount),
-        method=method, date=parse_date(body.get("date"), date.today()),
+        method=method, date=parse_date(body.get("date"), company_today(db.get(Company, user.company_id))),
         reference=reference, notes=str(body.get("notes") or ""), status="refunded",
     )
     db.add(payment)
@@ -304,7 +304,7 @@ async def create_payment(request: Request, user: User = Depends(require_write),
     if len(reference) > 255:
         raise HTTPException(422, "reference must be 255 characters or fewer")
     payment = Payment(company_id=user.company_id, document_id=doc.id, amount=money(amount),
-                      method=method, date=parse_date(body.get("date"), date.today()),
+                      method=method, date=parse_date(body.get("date"), company_today(db.get(Company, user.company_id))),
                       reference=reference, notes=str(body.get("notes") or ""))
     db.add(payment)
     db.flush()
@@ -483,7 +483,7 @@ def create_reminder(db, company, doc, offset, settings):
 
 
 def process_due_reminders(db, user, today=None):
-    today = today or date.today()
+    today = today or company_today(db.get(Company, user.company_id))
     company = db.get(Company, user.company_id)
     settings = get_settings(db, user.company_id)
     created = []
@@ -522,7 +522,7 @@ def remind(doc_id: int, user: User = Depends(require_write), db: Session = Depen
         raise HTTPException(409, f"Cannot remind for a {doc.status} document")
     company = db.get(Company, user.company_id)
     settings = get_settings(db, user.company_id)
-    offset = (date.today() - doc.due_date).days if doc.due_date else 0
+    offset = (company_today(db.get(Company, user.company_id)) - doc.due_date).days if doc.due_date else 0
     # Manual reminders use a distinct offset bucket per day so repeats dedupe same-day.
     log, created = create_reminder(db, company, doc, offset, settings)
     db.commit()
@@ -610,7 +610,7 @@ async def create_recurring(request: Request, user: User = Depends(require_write)
     apply_fields(r, body, RECURRING_FIELDS, decimal_fields=("discount_percent", "shipping"),
                  date_fields=("next_date",))
     if not r.next_date:
-        r.next_date = date.today()
+        r.next_date = company_today(db.get(Company, user.company_id))
     import calendar
     r.anchor_day = r.next_date.day
     r.anchor_is_month_end = r.next_date.day == calendar.monthrange(r.next_date.year, r.next_date.month)[1]
@@ -657,7 +657,7 @@ def delete_recurring(rid: int, user: User = Depends(require_write), db: Session 
 
 
 def generate_recurring_document(db, user, r, today=None):
-    today = today or date.today()
+    today = today or company_today(db.get(Company, user.company_id))
     if not r.active:
         raise HTTPException(409, "Recurring schedule is inactive")
     # Idempotent retry: return the already-generated period when the schedule advanced.
