@@ -1052,3 +1052,18 @@ def test_team_member_updates_reject_coerced_booleans_and_self_lockout(client, ow
                             json={"active": False})
     assert response.status_code == 409
     assert client.get("/api/auth/me", headers=admin_headers).status_code == 200
+
+
+def test_password_reset_endpoint_applies_ip_rate_limit(client, monkeypatch):
+    from app.routers import auth
+
+    calls = []
+
+    def capture_rate_limit(key, limit=20, window=60):
+        calls.append((key, limit, window))
+
+    monkeypatch.setattr(auth, "rate_limit", capture_rate_limit)
+    response = client.post("/api/auth/reset-password",
+                           json={"token": "invalid-token", "password": "newpassword1"})
+    assert response.status_code == 400
+    assert calls == [("reset-password:testclient", 10, 60)]
