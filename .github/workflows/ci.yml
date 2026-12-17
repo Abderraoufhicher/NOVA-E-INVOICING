@@ -145,6 +145,19 @@ jobs:
 
           bash scripts/backup-postgres.sh /tmp/nova-ci-backup.dump
           test -s /tmp/nova-ci-backup.dump
+          test "$(stat -c '%a' /tmp/nova-ci-backup.dump)" = "600"
+          backup_checksum="$(sha256sum /tmp/nova-ci-backup.dump | awk '{print $1}')"
+          if bash scripts/backup-postgres.sh /tmp/nova-ci-backup.dump >/tmp/nova-backup-overwrite.out 2>&1; then
+            echo "Backup script unexpectedly overwrote an existing archive" >&2
+            exit 1
+          fi
+          grep -q 'Refusing to overwrite existing backup' /tmp/nova-backup-overwrite.out
+          test "$backup_checksum" = "$(sha256sum /tmp/nova-ci-backup.dump | awk '{print $1}')"
+          if bash scripts/restore-postgres.sh /tmp/nova-ci-backup.dump --confirm-database wrong_database >/tmp/nova-restore-mismatch.out 2>&1; then
+            echo "Restore script unexpectedly accepted a mismatched database confirmation" >&2
+            exit 1
+          fi
+          grep -q 'Confirmation mismatch' /tmp/nova-restore-mismatch.out
           docker compose stop backend scheduler
           bash scripts/restore-postgres.sh /tmp/nova-ci-backup.dump --confirm-database nova_einvoicing
           docker compose up -d backend scheduler
