@@ -630,7 +630,8 @@ def audit_logs(limit: int = 200, offset: int = 0, user: User = Depends(current_u
 
 def public_doc(db, token):
     doc = db.query(Document).filter_by(public_token=token).first()
-    if not doc or doc.status in ("draft", "cancelled"):
+    if (not doc or doc.status in ("draft", "cancelled")
+            or (doc.supplier_id and not doc.customer_id)):
         raise HTTPException(404, "Not found")
     return doc
 
