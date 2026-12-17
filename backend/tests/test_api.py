@@ -640,6 +640,22 @@ def test_pdf_and_ubl_and_public_portal(client, owner):
     assert client.get(f"/api/public/invoices/{draft['public_token']}").status_code == 404
 
 
+def test_public_invoice_and_pdf_share_ip_rate_limit(client, owner, monkeypatch):
+    import app.routers.admin as admin_router
+    from app.deps import rate_limit as enforce_rate_limit
+
+    h = owner["headers"]
+    customer = make_customer(client, h)
+    doc = make_invoice(client, h, customer["id"], notes="Visible to customer")
+    monkeypatch.setattr(
+        admin_router, "rate_limit",
+        lambda key, limit=20, window=60: enforce_rate_limit(key, limit=1, window=60),
+    )
+    public = client.get(f"/api/public/invoices/{doc['public_token']}")
+    assert public.status_code == 200
+    blocked_pdf = client.get(f"/api/public/invoices/{doc['public_token']}/pdf")
+    assert blocked_pdf.status_code == 429
+
 def test_purchases_and_pay(client, owner):
     h = owner["headers"]
     sup = client.post("/api/suppliers", headers=h, json={"name": "S"}).json()
