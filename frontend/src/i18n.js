@@ -51,6 +51,8 @@ const ENTRIES = {
   priceStarter: ['9', '9', '9'],
   pricePro: ['29', '29', '29'],
   priceBusiness: ['79', '79', '79'],
+  pfDocs: ['Monthly invoice limit', 'حد الفواتير الشهري', 'Limite mensuelle de factures'],
+  pfUnlimited: ['Unlimited', 'غير محدود', 'Illimité'],
   pfFreeLimits: ['Up to 10 invoices/month · 20 customers · 2 users', 'حتى 10 فواتير شهريًا · 20 عميلًا · مستخدمان', 'Jusqu’à 10 factures/mois · 20 clients · 2 utilisateurs'],
   pfStarterLimits: ['Up to 100 invoices/month · 200 customers · 5 users', 'حتى 100 فاتورة شهريًا · 200 عميل · 5 مستخدمين', 'Jusqu’à 100 factures/mois · 200 clients · 5 utilisateurs'],
   pfProLimits: ['Up to 1,000 invoices/month · 2,000 customers · 20 users', 'حتى 1,000 فاتورة شهريًا · 2,000 عميل · 20 مستخدمًا', 'Jusqu’à 1 000 factures/mois · 2 000 clients · 20 utilisateurs'],
