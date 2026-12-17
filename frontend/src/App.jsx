@@ -932,6 +932,7 @@ function CrudPage({ title, sub, endpoint, fields, columns, extraActions, createL
       </PageHead>
       <div className="toolbar"><div className="grow"><input placeholder={t('search')} value={q} onChange={(e) => setQ(e.target.value)} /></div></div>
       <div className="card">
+        {rows.some((r) => r.status === 'completed') && <div className="banner info">{t('refundManualOnly')}</div>}
         {loading ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : rows.length === 0 ? <Empty /> : (
           <div className="table-wrap"><table>
             <thead><tr>{columns.map((c) => <th key={c.key}>{t(c.label)}</th>)}<th>{t('actions')}</th></tr></thead>
@@ -1215,7 +1216,7 @@ function PurchasePaymentsHistory({ record, onClose, onChanged }) {
   const { data, loading, error, reload } = useFetch(`/api/purchases/${record.id}/payments`);
   const payments = asArray(data);
   const refund = async (payment) => {
-    if (!window.confirm(t('confirmAction'))) return;
+    if (!window.confirm(t('confirmManualRefund'))) return;
     try {
       await api.post(`/api/purchases/${record.id}/payments/${payment.id}/refund`, {});
       notify(t('actionDone')); reload(); onChanged?.();
@@ -1254,7 +1255,7 @@ function Payments() {
   const [creating, setCreating] = useState(false);
   const rows = asArray(data);
   const refund = async (r) => {
-    if (!window.confirm(t('confirmAction'))) return;
+    if (!window.confirm(t('confirmManualRefund'))) return;
     try { await api.post(`/api/payments/${r.id}/refund`, {}); notify(t('actionDone')); reload(); }
     catch (e) { notify(e.network ? t('backendDown') : e.message, true); }
   };
@@ -1276,7 +1277,7 @@ function Payments() {
                 <td>{r.reference || '—'}</td>
                 <td className="num"><b>{fmtMoney(locale, r.amount, r.currency)}</b></td>
                 <td>{r.status ? <StatusBadge status={r.status} /> : '—'}</td>
-                <td><button className="btn danger sm" onClick={() => refund(r)}>{t('refund')}</button></td>
+                <td>{r.status === 'completed' ? <button className="btn danger sm" onClick={() => refund(r)}>{t('refund')}</button> : '—'}</td>
               </tr>
             ))}</tbody>
           </table></div>
