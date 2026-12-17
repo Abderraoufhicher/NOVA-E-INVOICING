@@ -277,6 +277,7 @@ const ENTRIES = {
   paymentHistory: ['Payment history', 'سجل المدفوعات', 'Historique des paiements'],
   refundCreditNote: ['Record credit note refund', 'تسجيل استرداد الإشعار الدائن', 'Enregistrer le remboursement de l’avoir'],
   refundManualOnly: ['This records a refund processed outside NOVA. It does not transfer money.', 'يسجل هذا عملية استرداد نُفذت خارج NOVA؛ ولا يحوّل الأموال.', 'Enregistre un remboursement effectué en dehors de NOVA. Aucun transfert d’argent n’est effectué.'],
+  confirmManualRefund: ['Record this refund? Confirm that the money has already been returned outside NOVA. This action does not transfer funds.', 'هل تريد تسجيل هذا الاسترداد؟ تأكد من أن الأموال أُعيدت بالفعل خارج NOVA. هذا الإجراء لا يحوّل الأموال.', 'Enregistrer ce remboursement ? Confirmez que les fonds ont déjà été retournés en dehors de NOVA. Cette action ne transfère pas d’argent.'],
   refundedAmount: ['Refunded amount', 'المبلغ المسترد', 'Montant remboursé'],
   documentRef: ['Document', 'المستند', 'Document'],
   remindersTitle: ['Payment reminders', 'تذكيرات الدفع', 'Relances de paiement'],
