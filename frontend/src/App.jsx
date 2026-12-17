@@ -1265,6 +1265,7 @@ function Payments() {
         <button className="btn" onClick={() => setCreating(true)}>＋ {t('recordPayment')}</button>
       </PageHead>
       <div className="card">
+        {rows.some((r) => r.status === 'completed') && <div className="banner info">{t('refundManualOnly')}</div>}
         {loading ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : rows.length === 0 ? <Empty /> : (
           <div className="table-wrap"><table>
             <thead><tr><th>{t('paymentDate')}</th><th>{t('documentRef')}</th><th>{t('customer')}</th><th>{t('method')}</th><th>{t('reference')}</th><th>{t('amount')}</th><th>{t('status')}</th><th>{t('actions')}</th></tr></thead>
