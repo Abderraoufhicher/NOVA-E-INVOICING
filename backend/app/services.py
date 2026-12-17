@@ -31,6 +31,16 @@ def company_today(company, now=None):
     return local_today(getattr(company, "timezone", None), now)
 
 
+def company_month_start_utc(company, today=None):
+    """Return the UTC-naive timestamp for the start of the tenant's local month."""
+    day = today or company_today(company)
+    try:
+        zone = ZoneInfo(str(getattr(company, "timezone", None) or "UTC"))
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        zone = timezone.utc
+    return datetime(day.year, day.month, 1, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
+
+
 def D(v) -> Decimal:
     if v is None or v == "":
         return Decimal("0")
@@ -124,7 +134,7 @@ def assign_number(db, company, doc):
     seq.next_value += 1
     db.flush()
     prefix = DOC_PREFIXES.get(doc.doc_type) or company.invoice_prefix or "INV"
-    year = (doc.issue_date or date.today()).year
+    year = (doc.issue_date or company_today(company)).year
     return f"{prefix}-{year}-{value:04d}"
 
 
@@ -434,7 +444,7 @@ def document_ubl(company, doc, tax_inclusive=False, reverse_charge=False, source
 
     el(root, "cbc:UBLVersionID", "2.1")
     el(root, "cbc:ID", doc.number or f"DRAFT-{doc.id}")
-    el(root, "cbc:IssueDate", doc.issue_date.isoformat() if doc.issue_date else date.today().isoformat())
+    el(root, "cbc:IssueDate", doc.issue_date.isoformat() if doc.issue_date else company_today(company).isoformat())
     if doc.due_date:
         el(root, "cbc:DueDate", doc.due_date.isoformat())
     if doc.doc_type == "credit_note":
