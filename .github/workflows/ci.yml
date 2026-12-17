@@ -142,3 +142,23 @@ jobs:
             -H "Authorization: Bearer $token" \
             -H 'Host: smoke-test.example.com' |
             python -c 'import json,sys; d=json.load(sys.stdin); assert d["company"]["slug"] == "smoke-test"'
+
+          bash scripts/backup-postgres.sh /tmp/nova-ci-backup.dump
+          test -s /tmp/nova-ci-backup.dump
+          docker compose stop backend scheduler
+          bash scripts/restore-postgres.sh /tmp/nova-ci-backup.dump --confirm-database nova_einvoicing
+          docker compose up -d backend scheduler
+          restored_health=0
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health >/tmp/nova-restored-health.json; then
+              restored_health=1
+              break
+            fi
+            sleep 2
+          done
+          test "$restored_health" -eq 1
+          python -c 'import json; d=json.load(open("/tmp/nova-restored-health.json")); assert d["status"] == "ok" and d["database"] == "ok"'
+          curl -fsS http://127.0.0.1:8000/api/auth/me \
+            -H "Authorization: Bearer $token" \
+            -H 'Host: smoke-test.example.com' |
+            python -c 'import json,sys; d=json.load(sys.stdin); assert d["company"]["slug"] == "smoke-test"'
