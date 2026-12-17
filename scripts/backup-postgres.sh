@@ -21,7 +21,6 @@ docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 is required"
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 output="${1:-backups/nova-e-invoicing-${timestamp}.dump}"
 mkdir -p "$(dirname "$output")"
-chmod 700 "$(dirname "$output")"
 [[ ! -e "$output" ]] || { echo "Refusing to overwrite existing backup: $output" >&2; exit 1; }
 
 tmp="${output}.partial.$$"
