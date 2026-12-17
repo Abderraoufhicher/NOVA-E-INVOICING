@@ -7,7 +7,7 @@ from ..adapters import ComplianceAdapter
 from ..config import PLANS, ROLES
 from ..db import get_db
 from ..deps import (block_sales, check_limit, current_user, is_platform_admin,
-                    plan_limits, require_roles, require_write)
+                    plan_limits, rate_limit, require_roles, require_write)
 from ..helpers import get_tenant, paginate, parse_date
 from ..models import (AuditLog, Company, ComplianceSubmission, Customer, Document,
                       Payment, Purchase, ReminderLog, TaxSettings, TeamInvite, User)
@@ -636,10 +636,12 @@ def public_doc(db, token):
 
 
 @router.get("/api/public/invoices/{token}")
-def public_invoice(token: str, db: Session = Depends(get_db)):
+def public_invoice(token: str, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else 'unknown'
+    rate_limit(f'public-invoice:{client_ip}', limit=60, window=60)
     doc = public_doc(db, token)
     company = db.get(Company, doc.company_id)
-    # Public invoice links expose presentation fields only, never internal notes or IDs.
+    # Public invoice links expose customer-facing presentation fields, never internal IDs.
     out = {
         "doc_type": doc.doc_type, "number": doc.number,
         "customer_name": doc.customer.name if doc.customer else None,
@@ -667,7 +669,9 @@ def public_invoice(token: str, db: Session = Depends(get_db)):
 
 
 @router.get("/api/public/invoices/{token}/pdf")
-def public_pdf(token: str, db: Session = Depends(get_db)):
+def public_pdf(token: str, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else 'unknown'
+    rate_limit(f'public-invoice:{client_ip}', limit=60, window=60)
     doc = public_doc(db, token)
     data = document_pdf(db.get(Company, doc.company_id), doc)
     return Response(content=data, media_type="application/pdf",
