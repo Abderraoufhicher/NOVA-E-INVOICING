@@ -29,5 +29,26 @@ Configure SMTP with a verified sender domain and SPF/DKIM/DMARC. Without SMTP, p
 ## Operations
 Use managed PostgreSQL or durable encrypted storage, automated backups, periodic restore drills, monitoring, alerting, log retention, and a documented rollback plan. Do not treat a successful container health check as proof that migrations, email, payment providers, or external e-invoicing authority integrations are operational.
 
+## PostgreSQL backup and restore scripts
+
+The repository includes `scripts/backup-postgres.sh` and `scripts/restore-postgres.sh` for Docker Compose deployments. Run the backup script from the directory containing `docker-compose.yml`; it creates a PostgreSQL custom-format dump, validates the archive with `pg_restore --list`, and writes it with restrictive local permissions. You may pass an explicit output path. The script refuses to overwrite an existing file.
+
+Example:
+
+```bash
+scripts/backup-postgres.sh
+scripts/backup-postgres.sh /secure/staging/nova-before-release.dump
+```
+
+A restore is destructive and requires the exact target database name as an explicit confirmation. Stop API and scheduler writers first, take a fresh backup, and confirm the target environment before running it:
+
+```bash
+docker compose stop backend scheduler
+scripts/restore-postgres.sh /secure/backups/nova.dump --confirm-database nova_einvoicing
+docker compose up -d
+```
+
+The restore script verifies the confirmation against `POSTGRES_DB` inside the Compose database container and validates the dump before invoking `pg_restore`. It does not create an off-site copy, encrypt backup files, schedule backups, manage retention, or prove recoverability. Production deployments must additionally configure encrypted off-host storage with restricted credentials, automated backup scheduling and retention, monitoring/alerts, and periodic restore drills into an isolated database. Protect backup files as sensitive financial and personal data. Do not store production dumps in the repository.
+
 ## Compliance boundary
 The application generates structured UBL 2.1 Invoice and CreditNote XML; other document types are not exported as invoices. The current generic export is not yet validated against the official UBL XSD package and does not implement country-specific profiles, mandatory-field rules, signing, clearance, or government submission. Do not claim tax-authority compliance, clearance, or certification until the applicable jurisdiction adapter, official schema validation, and authority integration have been implemented and independently tested.
