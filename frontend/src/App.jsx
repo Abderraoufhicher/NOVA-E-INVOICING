@@ -117,13 +117,15 @@ function PageHead({ title, sub, children }) {
 /* ================= Landing ================= */
 function Landing() {
   const { t, locale } = useApp();
+  const plansQ = useFetch('/api/plans');
+  const plans = asArray(plansQ.data);
+  const planLabels = {
+    free: ['planFree', 'planFreeDesc'],
+    starter: ['planStarter', 'planStarterDesc'],
+    pro: ['planPro', 'planProDesc'],
+    business: ['planBusiness', 'planBusinessDesc'],
+  };
   const feats = [['🧾', 'f1t', 'f1d'], ['🛡️', 'f2t', 'f2d'], ['💳', 'f3t', 'f3d'], ['⏰', 'f4t', 'f4d'], ['🔁', 'f5t', 'f5d'], ['📊', 'f6t', 'f6d']];
-  const plans = [
-    { name: 'planFree', desc: 'planFreeDesc', price: 'priceFree', hot: false, items: ['pfFreeLimits'] },
-    { name: 'planStarter', desc: 'planStarterDesc', price: 'priceStarter', hot: false, items: ['pfStarterLimits'] },
-    { name: 'planPro', desc: 'planProDesc', price: 'pricePro', hot: true, items: ['pfProLimits'] },
-    { name: 'planBusiness', desc: 'planBusinessDesc', price: 'priceBusiness', hot: false, items: ['pfBusinessLimits'] },
-  ];
   const faqs = [1, 2, 3, 4, 5];
   return (
     <div className="landing">
@@ -186,18 +188,28 @@ function Landing() {
       <div className="wrap">
         <section className="section" id="pricing">
           <h2>{t('pricingTitle')}</h2><p className="sub">{t('pricingSub')}</p>
-          <div className="price-grid">
-            {plans.map((p) => (
-              <div className={`plan-card ${p.hot ? 'hot' : ''}`} key={p.name}>
-                <div className="row"><b>{t(p.name)}</b>{p.hot && <span className="badge brand">{t('popular')}</span>}</div>
-                <p className="muted small" style={{ margin: '8px 0 0' }}>{t(p.desc)}</p>
-                <div className="price num">${t(p.price)}<span className="small muted"> {t('perMonth')}</span></div>
-                <ul>{p.items.map((i) => <li key={i}>{t(i)}</li>)}</ul>
-                <span className="spacer" />
-                <button className={`btn block ${p.hot ? '' : 'ghost'}`} onClick={() => go('register')}>{t('choosePlan')}</button>
-              </div>
-            ))}
-          </div>
+          {plansQ.loading ? <Loading /> : plansQ.error ? <ErrorState error={plansQ.error} /> : (
+            <div className="price-grid">
+              {plans.map((p) => {
+                const [nameKey, descKey] = planLabels[p.id] || ['planBusiness', 'planBusinessDesc'];
+                const limits = p.limits || {};
+                return (
+                  <div className={`plan-card ${p.id === 'pro' ? 'hot' : ''}`} key={p.id}>
+                    <div className="row"><b>{t(nameKey)}</b>{p.id === 'pro' && <span className="badge brand">{t('popular')}</span>}</div>
+                    <p className="muted small" style={{ margin: '8px 0 0' }}>{t(descKey)}</p>
+                    <div className="price num">{fmtMoney(locale, p.price_monthly ?? 0, p.currency || 'USD')}<span className="small muted"> {t('perMonth')}</span></div>
+                    <ul>
+                      <li>{t('pfDocs')}: <b className="num">{fmtNumber(locale, limits.invoices_month ?? 0)}</b></li>
+                      <li>{t('planCustomers')}: <b className="num">{fmtNumber(locale, limits.customers ?? 0)}</b></li>
+                      <li>{t('planUsers')}: <b className="num">{fmtNumber(locale, limits.users ?? 0)}</b></li>
+                    </ul>
+                    <span className="spacer" />
+                    <button className={`btn block ${p.id === 'pro' ? '' : 'ghost'}`} onClick={() => go('register')}>{t('choosePlan')}</button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <p className="small muted" style={{ textAlign: 'center', marginBlockStart: 18 }}>{t('billingNote')}</p>
         </section>
       </div>
