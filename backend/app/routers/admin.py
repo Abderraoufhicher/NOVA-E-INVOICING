@@ -85,19 +85,30 @@ async def patch_member(user_id: int, request: Request,
                        db: Session = Depends(get_db)):
     member = get_tenant(db, User, user_id, user.company_id)
     body = await request.json()
+    if not isinstance(body, dict) or not body:
+        raise HTTPException(422, "Member update must be a non-empty object")
+    unknown = set(body) - {"role", "active", "name"}
+    if unknown:
+        raise HTTPException(422, f"Unsupported member fields: {', '.join(sorted(unknown))}")
+    if "role" in body and (not isinstance(body["role"], str) or body["role"] not in ROLES):
+        raise HTTPException(422, "Invalid role")
+    if "active" in body and type(body["active"]) is not bool:
+        raise HTTPException(422, "active must be a boolean")
+    if "name" in body and (not isinstance(body["name"], str) or len(body["name"].strip()) > 255):
+        raise HTTPException(422, "name must be a string of at most 255 characters")
     if member.role == "owner" and (body.get("role") not in (None, "owner")
                                    or body.get("active") is False):
         raise HTTPException(409, "The company owner cannot be demoted or deactivated")
+    if member.id == user.id and body.get("active") is False:
+        raise HTTPException(409, "You cannot deactivate your own account")
     if body.get("role") == "owner" and user.role != "owner":
         raise HTTPException(403, "Only the company owner can assign the owner role")
-    if body.get("role"):
-        if body["role"] not in ROLES:
-            raise HTTPException(422, "Invalid role")
+    if "role" in body:
         member.role = body["role"]
     if "active" in body:
-        member.active = bool(body["active"])
+        member.active = body["active"]
     if "name" in body:
-        member.name = body["name"]
+        member.name = body["name"].strip()
     audit(db, user.company_id, user.id, "team.update", "users", member.id)
     db.commit(); db.refresh(member)
     return user_out(member)
