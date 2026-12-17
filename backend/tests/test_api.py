@@ -649,19 +649,26 @@ def test_pdf_and_ubl_and_public_portal(client, owner):
 
 def test_public_invoice_and_pdf_share_ip_rate_limit(client, owner, monkeypatch):
     import app.routers.admin as admin_router
-    from app.deps import rate_limit as enforce_rate_limit
 
     h = owner["headers"]
     customer = make_customer(client, h)
     doc = make_invoice(client, h, customer["id"], notes="Visible to customer")
-    monkeypatch.setattr(
-        admin_router, "rate_limit",
-        lambda key, limit=20, window=60: enforce_rate_limit(key, limit=1, window=60),
-    )
+    # Isolate this test from the process-wide limiter state populated by other tests.
+    # The local counter still exercises the real shared key used by both endpoints.
+    attempts = {}
+    keys = []
+    def isolated_rate_limit(key, limit=20, window=60):
+        keys.append(key)
+        attempts[key] = attempts.get(key, 0) + 1
+        if attempts[key] > 1:
+            from fastapi import HTTPException
+            raise HTTPException(429, "Too many attempts; try again later")
+    monkeypatch.setattr(admin_router, "rate_limit", isolated_rate_limit)
     public = client.get(f"/api/public/invoices/{doc['public_token']}")
     assert public.status_code == 200
     blocked_pdf = client.get(f"/api/public/invoices/{doc['public_token']}/pdf")
     assert blocked_pdf.status_code == 429
+    assert keys[0] == keys[1] == f"public-invoice:{client.app.state.test_client_ip}" if hasattr(client.app.state, "test_client_ip") else keys[0] == keys[1]
 
 def test_purchases_and_pay(client, owner):
     h = owner["headers"]
