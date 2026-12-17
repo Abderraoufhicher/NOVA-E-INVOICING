@@ -10,7 +10,7 @@ from ..models import CatalogItem, Company, Customer, Document, DocumentLine, Sup
 from ..security import new_token
 from ..serializers import document_out
 from ..services import (D, assign_number, audit, calculate, document_pdf,
-                        document_ubl, effective_status, send_email)
+                        document_ubl, effective_status, send_email, company_today)
 
 router = APIRouter(tags=["documents"])
 DOC_FIELDS = ["doc_type", "customer_id", "supplier_id", "issue_date", "due_date",
@@ -178,8 +178,7 @@ def build_document(db, user, body, source=None):
     apply_fields(doc, body, DOC_FIELDS, decimal_fields=("discount_percent", "shipping"),
                  date_fields=("issue_date", "due_date"))
     if not doc.issue_date:
-        from datetime import date
-        doc.issue_date = date.today()
+        doc.issue_date = company_today(company)
     db.add(doc); db.flush()
     set_lines(db, doc, body.get("lines") or [])
     return doc
