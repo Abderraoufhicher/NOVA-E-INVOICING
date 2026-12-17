@@ -10,7 +10,7 @@ from ..helpers import apply_fields, get_tenant, paginate, parse_date
 from ..models import (Company, Customer, Document, Payment, Purchase, Recurring,
                       ReminderLog, ReminderSettings, Supplier, User, PurchasePayment)
 from ..serializers import document_out, payment_out, purchase_out, purchase_payment_out
-from ..services import D, add_interval, audit, money, refresh_payment_status, send_email
+from ..services import D, add_interval, audit, money, refresh_payment_status, send_email, company_today
 from .documents import build_document, issue_document, set_lines, validate_parties
 
 router = APIRouter(tags=["finance"])
@@ -80,7 +80,7 @@ async def create_purchase(request: Request, user: User = Depends(sales_write),
     apply_fields(p, body, PURCHASE_FIELDS, decimal_fields=("amount", "tax_amount"),
                  date_fields=("date", "due_date"))
     if not p.date:
-        p.date = date.today()
+        p.date = company_today(db.get(Company, user.company_id))
     db.add(p); db.flush()
     audit(db, user.company_id, user.id, "purchase.create", "purchases", p.id)
     db.commit(); db.refresh(p)
