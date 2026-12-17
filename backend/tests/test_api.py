@@ -1197,3 +1197,44 @@ def test_concurrent_credit_note_refunds_cannot_exceed_source_payments_on_postgre
     assert refunded_amount == 30
     source = client.get(f"/api/documents/{invoice['id']}", headers=headers).json()
     assert source["paid_amount"] == 50
+
+def test_concurrent_recurring_manual_runs_create_one_invoice_on_postgresql(client, owner):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    import pytest
+    from fastapi.testclient import TestClient
+    from app.db import engine
+    from app.main import app
+
+    if engine.dialect.name != "postgresql":
+        pytest.skip("Row-lock concurrency is validated on PostgreSQL")
+
+    headers = owner["headers"]
+    customer = make_customer(client, headers)
+    schedule = client.post("/api/recurring", headers=headers, json={
+        "customer_id": customer["id"], "interval": "monthly",
+        "next_date": date.today().isoformat(), "auto_issue": True,
+        "lines": [{"description": "Monthly service", "quantity": 1,
+                   "unit_price": 25, "tax_rate": 0}],
+    })
+    assert schedule.status_code == 201, schedule.text
+    recurring_id = schedule.json()["id"]
+    barrier = Barrier(2)
+
+    def run(_):
+        with TestClient(app) as concurrent_client:
+            barrier.wait(timeout=10)
+            return concurrent_client.post(
+                f"/api/recurring/{recurring_id}/run", headers=headers)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(run, range(2)))
+
+    assert [response.status_code for response in responses] == [201, 201]
+    payloads = [response.json() for response in responses]
+    assert sorted(item["created"] for item in payloads) == [False, True]
+    assert len({item["document"]["id"] for item in payloads}) == 1
+    documents = client.get("/api/documents", headers=headers).json()
+    generated = [doc for doc in documents if doc.get("recurring_id") == recurring_id]
+    assert len(generated) == 1
