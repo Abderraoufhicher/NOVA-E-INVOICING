@@ -13,7 +13,7 @@ from ..models import (AuditLog, Company, ComplianceSubmission, Customer, Documen
                       Payment, Purchase, ReminderLog, TaxSettings, TeamInvite, User)
 from ..security import hash_password, hash_token, new_token
 from ..serializers import company_out, document_out, user_out
-from ..services import D, audit, document_pdf, money, num, send_email
+from ..services import D, audit, document_pdf, money, num, send_email, company_today, company_month_start_utc
 from .auth import auth_response
 
 router = APIRouter(tags=["admin"])
@@ -266,7 +266,7 @@ def analytics(request: Request, user: User = Depends(current_user), db: Session 
         return currencies.setdefault(cur, {"invoiced": D(0), "collected": D(0),
                                            "outstanding": D(0), "overdue": D(0),
                                            "invoice_count": 0})
-    today = date.today()
+    today = company_today(db.get(Company, user.company_id))
     top = defaultdict(lambda: {"customer_id": None, "name": "", "invoiced": D(0), "currency": ""})
     trend = defaultdict(lambda: {"invoiced": D(0), "collected": D(0)})
     for d in docs:
@@ -436,7 +436,7 @@ def report(report: str, request: Request, user: User = Depends(current_user),
             Document.customer_id.isnot(None), Document.supplier_id.is_(None),
             Document.status.in_(ISSUED),
         ).all()
-        today = date.today()
+        today = company_today(db.get(Company, user.company_id))
         per = defaultdict(lambda: {"customer_id": None, "customer": "", "currency": "",
                                    "current": D(0), "days_1_30": D(0), "days_31_60": D(0),
                                    "days_61_90": D(0), "days_90_plus": D(0), "total": D(0)})
@@ -558,12 +558,12 @@ def plans():
 
 
 def subscription_out(db, company):
-    today = date.today()
+    today = company_today(company)
     usage = {"users": db.query(User).filter_by(company_id=company.id, active=True).count(),
              "customers": db.query(Customer).filter_by(company_id=company.id).count(),
              "invoices_month": db.query(Document).filter(
                  Document.company_id == company.id, Document.doc_type == "invoice",
-                 Document.created_at >= date(today.year, today.month, 1)).count()}
+                 Document.created_at >= company_month_start_utc(company, today)).count()}
     return {"plan": company.plan, "status": company.subscription_status,
             "trial_ends": company.trial_ends.isoformat() if company.trial_ends else None,
             "usage": usage, "limits": plan_limits(company),
