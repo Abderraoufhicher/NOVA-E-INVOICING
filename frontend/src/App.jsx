@@ -150,10 +150,9 @@ function Landing() {
             </div>
             <p className="small" style={{ marginBlockStart: 16 }}>{t('heroNote')}</p>
             <div className="hero-stats">
-              <div><div className="v num">{fmtNumber(locale, 120000)}+</div><div className="l">{t('statInvoices')}</div></div>
+              <div><div className="v num">{fmtNumber(locale, 6)}</div><div className="l">{t('statInvoices')}</div></div>
               <div><div className="v num">{fmtNumber(locale, 3)}</div><div className="l">{t('statLanguages')}</div></div>
-              <div><div className="v num">{fmtNumber(locale, 99.9)}%</div><div className="l">{t('statUptime')}</div></div>
-              <div><div className="v num">{fmtNumber(locale, 40)}+</div><div className="l">{t('statCurrencies')}</div></div>
+              <div><div className="v num">{fmtNumber(locale, 2)}</div><div className="l">{t('statUptime')}</div></div>
             </div>
           </div>
           <div className="preview" aria-hidden="true">
