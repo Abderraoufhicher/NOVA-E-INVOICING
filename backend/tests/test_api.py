@@ -638,6 +638,13 @@ def test_pdf_and_ubl_and_public_portal(client, owner):
     assert client.get("/api/public/invoices/not-a-token").status_code == 404
     draft = make_invoice(client, h, cust["id"], issue=False)
     assert client.get(f"/api/public/invoices/{draft['public_token']}").status_code == 404
+    supplier = client.post("/api/suppliers", headers=h, json={"name": "Private Supplier"}).json()
+    supplier_doc = client.post("/api/documents", headers=h, json={
+        "doc_type": "invoice", "supplier_id": supplier["id"],
+        "lines": [{"description": "Confidential purchase", "quantity": 1, "unit_price": 50}],
+    }).json()
+    assert client.post(f"/api/documents/{supplier_doc['id']}/issue", headers=h).status_code == 200
+    assert client.get(f"/api/public/invoices/{supplier_doc['public_token']}").status_code == 404
 
 
 def test_public_invoice_and_pdf_share_ip_rate_limit(client, owner, monkeypatch):
