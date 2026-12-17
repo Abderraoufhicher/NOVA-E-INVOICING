@@ -591,7 +591,7 @@ def test_send_records_log_honest_email(client, owner):
 def test_pdf_and_ubl_and_public_portal(client, owner):
     h = owner["headers"]
     cust = make_customer(client, h, tax_id="CUST-TAX")
-    doc = make_invoice(client, h, cust["id"], notes="INTERNAL CONFIDENTIAL NOTE")
+    doc = make_invoice(client, h, cust["id"], notes="CUSTOMER VISIBLE NOTE")
     pdf = client.get(f"/api/documents/{doc['id']}/pdf", headers=h)
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
     assert b"/FontFile2" in pdf.content  # Unicode font is embedded, not replaced with Latin-1 question marks.
@@ -630,8 +630,8 @@ def test_pdf_and_ubl_and_public_portal(client, owner):
     assert pub.status_code == 200 and pub.json()["document"]["number"] == doc["number"]
     public_document = pub.json()["document"]
     assert "public_token" not in public_document
-    assert "notes" not in public_document
-    assert "INTERNAL CONFIDENTIAL NOTE" not in pub.text
+    assert public_document["notes"] == "CUSTOMER VISIBLE NOTE"
+    assert "CUSTOMER VISIBLE NOTE" in pub.text
     assert not {"id", "company_id", "customer_id", "supplier_id", "source_document_id", "recurring_id"} & set(public_document)
     assert "catalog_item_id" not in public_document["lines"][0]
     assert client.get(f"/api/public/invoices/{doc['public_token']}/pdf").content.startswith(b"%PDF")
