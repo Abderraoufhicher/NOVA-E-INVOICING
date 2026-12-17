@@ -1,5 +1,6 @@
 import re
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from ..config import BASE_DOMAIN, RESERVED_SLUGS
@@ -8,7 +9,7 @@ from ..deps import current_user, rate_limit
 from ..models import Company, PasswordResetToken, ReminderSettings, TaxSettings, User
 from ..security import create_jwt, hash_password, hash_token, new_token, verify_password
 from ..serializers import company_out, user_out
-from ..services import audit, send_email, slugify
+from ..services import audit, send_email, slugify, local_today
 
 router = APIRouter(tags=["auth"])
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -61,10 +62,15 @@ async def register(request: Request, db: Session = Depends(get_db)):
             base = slug
         while db.query(Company).filter_by(slug=slug).first():
             slug = f"{base}-{n}"; n += 1
-    company = Company(name=company_name, slug=slug,
+    timezone_name = str(body.get("timezone") or "Asia/Dubai").strip()
+    try:
+        ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        raise HTTPException(422, "timezone must be a valid IANA timezone")
+    company = Company(name=company_name, slug=slug, timezone=timezone_name,
                       country=body.get("country", ""), currency=body.get("currency", "USD"),
                       language=body.get("language", "ar"), email=email,
-                      trial_ends=date.today() + timedelta(days=14))
+                      trial_ends=local_today(timezone_name) + timedelta(days=14))
     db.add(company); db.flush()
     user = User(company_id=company.id, email=email, password_hash=hash_password(password),
                 name=body.get("name", ""), role="owner")
