@@ -139,6 +139,7 @@ class Document(Base):
     created_at = Column(DateTime, default=now)
     updated_at = Column(DateTime, default=now, onupdate=now)
     lines = relationship("DocumentLine", cascade="all, delete-orphan", order_by="DocumentLine.id")
+    company = relationship("Company")
     customer = relationship("Customer")
     supplier = relationship("Supplier")
 
