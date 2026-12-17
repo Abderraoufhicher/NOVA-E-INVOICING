@@ -111,7 +111,7 @@ def validate_party_payload(body):
             body[field] = body[field].strip()
     if "name" in body and not body["name"]:
         raise HTTPException(422, "name is required")
-    if body.get("email") and not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", body["email"]):
+    if body.get("email") and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", body["email"]):
         raise HTTPException(422, "email is invalid")
     if body.get("currency") and not re.fullmatch(r"[A-Za-z]{3}", body["currency"]):
         raise HTTPException(422, "currency must be a three-letter code")
