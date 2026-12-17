@@ -2,7 +2,8 @@ import re
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from decimal import Decimal, ROUND_HALF_UP
 from threading import Lock
 from xml.etree import ElementTree as ET
@@ -12,6 +13,22 @@ from .adapters import get_email_adapter
 
 CENT = Decimal("0.01")
 _PDF_FONT_LOCK = Lock()
+
+
+def local_today(timezone_name, now=None):
+    """Return the calendar date at an IANA timezone for a UTC-aware instant."""
+    instant = now or datetime.now(timezone.utc)
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=timezone.utc)
+    try:
+        zone = ZoneInfo(str(timezone_name or "UTC"))
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        zone = timezone.utc
+    return instant.astimezone(zone).date()
+
+
+def company_today(company, now=None):
+    return local_today(getattr(company, "timezone", None), now)
 
 
 def D(v) -> Decimal:
