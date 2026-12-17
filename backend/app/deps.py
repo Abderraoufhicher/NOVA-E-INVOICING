@@ -12,6 +12,7 @@ from .config import APP_ENV, PLATFORM_ADMIN_EMAILS, PLANS, REDIS_URL
 from .db import get_db
 from .models import Company, Document, User, Customer
 from .security import decode_jwt
+from .services import company_today
 from datetime import date
 
 _rate = defaultdict(list)
@@ -113,7 +114,7 @@ def check_limit(db, company, kind):
     elif kind == "customers":
         count = db.query(Customer).filter_by(company_id=company.id).count()
     elif kind == "invoices_month":
-        today = date.today()
+        today = company_today(company)
         count = db.query(Document).filter(
             Document.company_id == company.id, Document.doc_type == "invoice",
             Document.created_at >= date(today.year, today.month, 1)).count()
