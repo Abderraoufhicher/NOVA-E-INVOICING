@@ -188,7 +188,7 @@ function Landing() {
       <div className="wrap">
         <section className="section" id="pricing">
           <h2>{t('pricingTitle')}</h2><p className="sub">{t('pricingSub')}</p>
-          {plansQ.loading ? <Loading /> : plansQ.error ? <ErrorState error={plansQ.error} /> : (
+          {plansQ.loading ? <Loading /> : plansQ.error ? <ErrorState error={plansQ.error} onRetry={plansQ.reload} /> : (
             <div className="price-grid">
               {plans.map((p) => {
                 const [nameKey, descKey] = planLabels[p.id] || ['planBusiness', 'planBusinessDesc'];
