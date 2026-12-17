@@ -35,6 +35,6 @@ echo "WARNING: this will replace database objects in '$target_database'."
 docker compose exec -T db pg_restore --list < "$backup_file" >/dev/null
 docker compose exec -T db sh -ec '
   export PGPASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is missing}"
-  exec pg_restore --exit-on-error --clean --if-exists --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"
+  exec pg_restore --exit-on-error --single-transaction --clean --if-exists --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"
 ' < "$backup_file"
 echo "Restore completed. Verify application health and data before reopening traffic."
