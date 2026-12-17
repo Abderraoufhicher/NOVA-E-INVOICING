@@ -36,15 +36,15 @@ The repository includes `scripts/backup-postgres.sh` and `scripts/restore-postgr
 Example:
 
 ```bash
-scripts/backup-postgres.sh
-scripts/backup-postgres.sh /secure/staging/nova-before-release.dump
+bash scripts/backup-postgres.sh
+bash scripts/backup-postgres.sh /secure/staging/nova-before-release.dump
 ```
 
 A restore is destructive and requires the exact target database name as an explicit confirmation. Stop API and scheduler writers first, take a fresh backup, and confirm the target environment before running it:
 
 ```bash
 docker compose stop backend scheduler
-scripts/restore-postgres.sh /secure/backups/nova.dump --confirm-database nova_einvoicing
+bash scripts/restore-postgres.sh /secure/backups/nova.dump --confirm-database nova_einvoicing
 docker compose up -d
 ```
 
