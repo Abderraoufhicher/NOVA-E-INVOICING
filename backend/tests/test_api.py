@@ -1028,3 +1028,27 @@ def test_hostname_tenant_resolution(client):
     mismatch = client.get("/api/auth/me",
                           headers={**other["headers"], "Host": f"{slug}.localhost"})
     assert mismatch.status_code == 403
+
+
+def test_team_member_updates_reject_coerced_booleans_and_self_lockout(client, owner):
+    h = owner["headers"]
+    owner_id = owner["user"]["id"]
+    endpoint = f"/api/team/{owner_id}"
+
+    # JSON values that Python would otherwise coerce to bool must not bypass
+    # the company-owner protection.
+    for invalid in (0, 1, "false", "true", None, [], {}):
+        response = client.patch(endpoint, headers=h, json={"active": invalid})
+        assert response.status_code == 422, (invalid, response.text)
+
+    assert client.patch(endpoint, headers=h, json={"active": False}).status_code == 409
+    assert client.patch(endpoint, headers=h, json={"unknown": "value"}).status_code == 422
+    assert client.patch(endpoint, headers=h, json={}).status_code == 422
+
+    admin_headers = invite_and_accept(client, h, "self-disable-admin@test.com", "admin")
+    team = client.get("/api/team", headers=h).json()
+    admin = next(m for m in team["members"] if m["email"] == "self-disable-admin@test.com")
+    response = client.patch(f"/api/team/{admin['id']}", headers=admin_headers,
+                            json={"active": False})
+    assert response.status_code == 409
+    assert client.get("/api/auth/me", headers=admin_headers).status_code == 200
