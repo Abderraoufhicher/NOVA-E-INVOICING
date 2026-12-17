@@ -139,8 +139,9 @@ def assign_number(db, company, doc):
 
 
 def effective_status(doc):
+    today = company_today(getattr(doc, "company", None))
     if doc.status in ("issued", "sent", "partially_paid") and doc.due_date \
-            and doc.due_date < date.today() and D(doc.total) - D(doc.paid_amount) > 0:
+            and doc.due_date < today and D(doc.total) - D(doc.paid_amount) > 0:
         return "overdue"
     return doc.status
 
