@@ -51,3 +51,14 @@ def test_production_cors_is_limited_to_https_tenant_subdomains():
     assert origin_pattern.fullmatch("https://tenant.example.com")
     assert not origin_pattern.fullmatch("http://tenant.example.com")
     assert not origin_pattern.fullmatch("https://tenant.untrusted.invalid")
+
+
+def test_company_calendar_date_respects_each_tenant_timezone():
+    from datetime import date, datetime, timezone
+    from types import SimpleNamespace
+    from app.services import company_today
+
+    instant = datetime(2026, 12, 17, 1, 0, tzinfo=timezone.utc)
+    assert company_today(SimpleNamespace(timezone="Asia/Dubai"), instant) == date(2026, 12, 17)
+    assert company_today(SimpleNamespace(timezone="America/Los_Angeles"), instant) == date(2026, 12, 16)
+    assert company_today(SimpleNamespace(timezone="invalid/timezone"), instant) == date(2026, 12, 17)
