@@ -440,8 +440,11 @@ def render_template(template, company, doc):
 
 
 def create_reminder(db, company, doc, offset, settings):
-    existing = db.query(ReminderLog).filter_by(company_id=company.id, document_id=doc.id,
-                                               offset_days=offset, channel=settings.channel).first()
+    # Serialize retries so concurrent workers cannot send the same failed reminder twice.
+    existing = (db.query(ReminderLog).filter_by(
+        company_id=company.id, document_id=doc.id,
+        offset_days=offset, channel=settings.channel)
+        .with_for_update().first())
     if int(settings.max_reminders or 0) <= 0:
         return existing, False
     lang = doc.language if doc.language in (settings.templates or {}) else "en"
@@ -469,16 +472,18 @@ def create_reminder(db, company, doc, offset, settings):
         company_id=company.id, document_id=doc.id, channel=settings.channel).count()
     if sent_count >= int(settings.max_reminders or 0):
         return None, False
-    email_sent, status = False, "logged"
+    # Reserve the unique reminder record before performing the external SMTP side effect.
+    # The database unique constraint serializes competing workers/manual requests.
+    log = ReminderLog(company_id=company.id, document_id=doc.id, offset_days=offset,
+                      channel=settings.channel, recipient=recipient, message=message,
+                      status="logged", email_sent=False)
+    db.add(log)
+    db.flush()
     if settings.channel == "email" and recipient:
         result, _ = send_email(db, company.id, recipient,
                                f"Payment reminder: {doc.number}", message, kind="reminder")
-        email_sent = bool(result["email_sent"])
-        status = "sent" if email_sent else "failed"
-    log = ReminderLog(company_id=company.id, document_id=doc.id, offset_days=offset,
-                      channel=settings.channel, recipient=recipient, message=message,
-                      status=status, email_sent=email_sent)
-    db.add(log); db.flush()
+        log.email_sent = bool(result["email_sent"])
+        log.status = "sent" if log.email_sent else "failed"
     return log, True
 
 
